@@ -1,0 +1,87 @@
+---
+import Button from '@/components/ui/Button.astro';
+import Icon from '@/components/ui/Icon.astro';
+import { formatEur, formatExpectedDate } from '@/lib/income';
+import type { IncomeEntry } from '@/lib/supabase/types';
+
+interface Props {
+  entry: IncomeEntry;
+  title?: string;
+  editableAmount?: boolean;
+  class?: string;
+}
+
+const { entry, title, editableAmount = false, class: className } = Astro.props;
+const received = Boolean(entry.received_at);
+---
+
+<article class:list={['rounded-2xl bg-surface-2/60 p-4 ring-1 ring-line', className]}>
+  <div class="flex items-start justify-between gap-3">
+    <div class="min-w-0">
+      {title && <p class="truncate text-[14px] font-medium">{title}</p>}
+      <p class="text-[12px] text-muted">{formatExpectedDate(entry.expected_date)}</p>
+    </div>
+
+    <div class="shrink-0 text-right">
+      <p class="text-[15px] font-semibold tracking-[-0.01em]">{formatEur(entry.amount_cents)}</p>
+      <span
+        class:list={[
+          'mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
+          received ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning',
+        ]}
+      >
+        <Icon name={received ? 'check' : 'clock'} class="size-3" strokeWidth={2.2} />
+        {received ? 'Recibido' : 'Pendiente'}
+      </span>
+    </div>
+  </div>
+
+  {
+    editableAmount && (
+      <details class="group mt-3">
+        <summary class="cursor-pointer list-none text-[12px] font-medium text-muted transition-colors hover:text-text">
+          Editar importe de este mes
+        </summary>
+
+        <form data-entry-amount-form class="mt-3 flex flex-col gap-3">
+          <input type="hidden" name="entryId" value={entry.id} />
+
+          <label class="block">
+            <span class="mb-2 block text-[12px] text-muted">Importe (EUR)</span>
+            <input
+              name="amount"
+              type="text"
+              inputmode="decimal"
+              value={(entry.amount_cents / 100).toFixed(2).replace('.', ',')}
+              class="h-12 w-full rounded-2xl border border-line bg-surface-2 px-4 text-[14px] text-text outline-none focus:border-white/25 focus:ring-2 focus:ring-accent/35"
+              required
+            />
+          </label>
+
+          <label class="flex items-center gap-2 text-[12px] text-muted">
+            <input
+              type="checkbox"
+              name="useTemplate"
+              checked={entry.uses_template_amount}
+              class="size-4 accent-white"
+            />
+            Usar el importe de la plantilla
+          </label>
+
+          <Button type="submit" variant="secondary" size="md">
+            Guardar importe
+          </Button>
+        </form>
+      </details>
+    )
+  }
+
+  <form data-received-form class="mt-3">
+    <input type="hidden" name="entryId" value={entry.id} />
+    <input type="hidden" name="received" value={received ? 'false' : 'true'} />
+    <Button type="submit" variant={received ? 'secondary' : 'primary'} size="md">
+      <Icon name={received ? 'swap' : 'check'} class="size-4" />
+      {received ? 'Desmarcar como recibido' : 'Marcar como recibido'}
+    </Button>
+  </form>
+</article>

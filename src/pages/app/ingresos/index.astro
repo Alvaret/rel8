@@ -1,0 +1,126 @@
+---
+import AppLayout from '@/layouts/AppLayout.astro';
+import Button from '@/components/ui/Button.astro';
+import FormMessage from '@/components/ui/FormMessage.astro';
+import Icon from '@/components/ui/Icon.astro';
+import EntryCard from '@/components/income/EntryCard.astro';
+import SourceCard from '@/components/income/SourceCard.astro';
+import { formatEur } from '@/lib/income';
+import type { IncomeEntry, IncomeSource } from '@/lib/supabase/types';
+
+const claims = Astro.locals.claims;
+if (!claims) {
+  return Astro.redirect('/login?next=%2Fapp%2Fingresos');
+}
+
+const [sourcesResult, entriesResult] = await Promise.all([
+  Astro.locals.supabase
+    .from('income_sources')
+    .select('*')
+    .eq('user_id', claims.sub)
+    .order('created_at', { ascending: false }),
+  Astro.locals.supabase
+    .from('income_entries')
+    .select('*')
+    .eq('user_id', claims.sub)
+    .order('expected_date', { ascending: true }),
+]);
+
+const loadError = Boolean(sourcesResult.error || entriesResult.error);
+const sources = (sourcesResult.data ?? []) as IncomeSource[];
+const entries = (entriesResult.data ?? []) as IncomeEntry[];
+
+const entriesBySource = new Map<string, IncomeEntry[]>();
+for (const entry of entries) {
+  const group = entriesBySource.get(entry.source_id) ?? [];
+  group.push(entry);
+  entriesBySource.set(entry.source_id, group);
+}
+
+const recurring = sources.filter((source) => source.type === 'recurring');
+const oneTimeSources = sources.filter((source) => source.type === 'one_time');
+const oneTimeEntries = oneTimeSources
+  .flatMap((source) => entriesBySource.get(source.id) ?? [])
+  .sort((left, right) => right.expected_date.localeCompare(left.expected_date));
+const oneTimeTotal = oneTimeEntries.reduce((total, entry) => total + entry.amount_cents, 0);
+---
+
+<AppLayout title="Ingresos">
+  <div class="px-safe pt-safe pb-8">
+    <header class="flex h-12 items-center justify-between gap-3">
+      <h1 class="text-[26px] font-semibold tracking-[-0.04em]">Ingresos</h1>
+      <Button href="/app/ingresos/nuevo" variant="secondary" size="md" class="w-auto">
+        <Icon name="plus" class="size-4" />
+        Nuevo
+      </Button>
+    </header>
+
+    <FormMessage id="income-message" class="mt-4" />
+
+    {loadError && (
+      <p role="alert" class="mt-4 rounded-2xl border border-danger/25 bg-danger/10 px-4 py-3 text-[13px] text-danger">
+        No pudimos cargar tus ingresos. Inténtalo de nuevo más tarde.
+      </p>
+    )}
+
+    <section class="mt-7">
+      <h2 class="text-[13px] font-semibold tracking-[0.08em] text-subtle uppercase">Periódicos</h2>
+
+      {
+        recurring.length === 0 ? (
+          <div class="mt-3 rounded-3xl bg-surface p-5 text-center ring-1 ring-line">
+            <span class="mx-auto grid size-12 place-items-center rounded-full bg-surface-2 text-subtle">
+              <Icon name="receive" class="size-5" />
+            </span>
+            <p class="mt-3 text-[14px] font-medium">Todavía no tienes ingresos periódicos</p>
+            <p class="mt-1 text-[12px] leading-relaxed text-muted">
+              Crea uno para ver aquí su próxima fecha y el resto de meses previstos.
+            </p>
+          </div>
+        ) : (
+          <div class="mt-3 flex flex-col gap-3">
+            {recurring.map((source) => (
+              <SourceCard source={source} entries={entriesBySource.get(source.id) ?? []} />
+            ))}
+          </div>
+        )
+      }
+    </section>
+
+    <section class="mt-8">
+      <h2 class="text-[13px] font-semibold tracking-[0.08em] text-subtle uppercase">
+        Ingresos puntuales
+      </h2>
+
+      <div class="mt-3 rounded-3xl bg-surface p-4 ring-1 ring-line">
+        <div class="flex items-center justify-between gap-3">
+          <p class="text-[14px] font-medium">Todos tus ingresos puntuales</p>
+          <p class="shrink-0 text-[13px] font-semibold text-muted">{formatEur(oneTimeTotal)}</p>
+        </div>
+
+        {
+          oneTimeEntries.length === 0 ? (
+            <p class="mt-4 rounded-2xl bg-surface-2/60 p-4 text-center text-[13px] text-muted ring-1 ring-line">
+              No has registrado ningún ingreso puntual.
+            </p>
+          ) : (
+            <div class="mt-3 flex flex-col gap-3">
+              {oneTimeEntries.map((entry) => (
+                <EntryCard
+                  entry={entry}
+                  title={sources.find((source) => source.id === entry.source_id)?.name}
+                />
+              ))}
+            </div>
+          )
+        }
+      </div>
+    </section>
+  </div>
+</AppLayout>
+
+<script>
+  import { setupEntryActions } from '@/lib/client/income';
+
+  setupEntryActions('#income-message');
+</script>

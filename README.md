@@ -32,6 +32,14 @@ PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 3. Pulsa **Run**. Debes ver `Success. No rows returned`.
 4. Comprueba en **Table Editor** que existe la tabla `public.profiles`.
 
+### 1.3b. Ejecutar la migración de ingresos
+
+1. En **SQL Editor** → **New query**, pega todo el contenido de `supabase/migrations/0002_income.sql`.
+2. Pulsa **Run**. Debes ver `Success. No rows returned`.
+3. Comprueba en **Table Editor** que existen `public.income_sources` y `public.income_entries`.
+
+Sin esta migración el apartado `/app/ingresos` no podrá guardar ingresos.
+
 ### 1.4. Configurar Auth
 
 En **Authentication → Sign In / Providers**:
@@ -122,10 +130,12 @@ pnpm icons    # regenera iconos PWA desde public/icon.svg
 - `src/middleware.ts`: refresca la sesión en cada request, protege `/app`, redirige las páginas de auth si ya hay sesión.
 - `src/lib/supabase/server.ts`: cliente Supabase con cookies (`@supabase/ssr`).
 - `src/actions/index.ts`: login, registro, recuperación y cambio de contraseña (Astro Actions + Zod).
+- `src/actions/income.ts`: creación y edición de ingresos, generación de hijos y estado recibido (F-018).
 - `src/pages/auth/callback.ts`: intercambia el `code` de Google por una sesión.
 - `src/pages/auth/confirm.ts`: confirma email / recovery con `token_hash` o `code`.
 - `src/pages/api/auth/logout.ts`: cierra la sesión y borra cookies.
 - `supabase/migrations/0001_profiles.sql`: tabla `profiles`, trigger de creación y policies RLS.
+- `supabase/migrations/0002_income.sql`: tablas `income_sources` e `income_entries`, RLS y generación de ocurrencias.
 
 ## 6. Notas de seguridad
 

@@ -1,0 +1,136 @@
+---
+import AppLayout from '@/layouts/AppLayout.astro';
+import Button from '@/components/ui/Button.astro';
+import FormMessage from '@/components/ui/FormMessage.astro';
+import Icon from '@/components/ui/Icon.astro';
+import EntryCard from '@/components/income/EntryCard.astro';
+import { formatEur, formatExpectedDate, formatPeriod, nextPendingEntry } from '@/lib/income';
+import type { IncomeEntry, IncomeSource } from '@/lib/supabase/types';
+
+const claims = Astro.locals.claims;
+if (!claims) {
+  return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);
+}
+
+const id = Astro.params.id ?? '';
+if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+  return Astro.redirect('/app/ingresos');
+}
+
+const [sourceResult, entriesResult] = await Promise.all([
+  Astro.locals.supabase
+    .from('income_sources')
+    .select('*')
+    .eq('id', id)
+    .eq('user_id', claims.sub)
+    .maybeSingle(),
+  Astro.locals.supabase
+    .from('income_entries')
+    .select('*')
+    .eq('source_id', id)
+    .eq('user_id', claims.sub)
+    .order('expected_date', { ascending: true }),
+]);
+
+if (!sourceResult.data) {
+  return Astro.redirect('/app/ingresos');
+}
+
+const source = sourceResult.data as IncomeSource;
+const entries = ((entriesResult.data ?? []) as IncomeEntry[]).sort((left, right) =>
+  left.expected_date.localeCompare(right.expected_date),
+);
+const next = nextPendingEntry(entries);
+const receivedCount = entries.filter((entry) => entry.received_at).length;
+const loadError = Boolean(entriesResult.error);
+---
+
+<AppLayout title={source.name}>
+  <div class="px-safe pt-safe pb-8">
+    <header class="flex h-12 items-center justify-between gap-3">
+      <a
+        href="/app/ingresos"
+        aria-label="Volver a ingresos"
+        class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted ring-1 ring-line transition-colors hover:text-text"
+      >
+        <Icon name="chevronLeft" class="size-5" />
+      </a>
+      <Button href={`/app/ingresos/${source.id}/editar`} variant="secondary" size="md" class="w-auto">
+        Editar
+      </Button>
+    </header>
+
+    <section class="mt-4 rounded-3xl bg-surface p-5 ring-1 ring-line">
+      <span class="grid size-11 place-items-center rounded-xl bg-accent-soft text-accent">
+        <Icon name="receive" class="size-5" />
+      </span>
+
+      <h1 class="mt-4 text-[24px] font-semibold tracking-[-0.03em]">{source.name}</h1>
+      <p class="mt-1 text-[20px] font-semibold tracking-[-0.02em]">
+        {formatEur(source.amount_cents)}
+      </p>
+
+      <div class="mt-5 space-y-2 border-t border-line pt-4 text-[13px]">
+        <p>
+          <span class="text-muted">Tipo:</span>
+          {source.type === 'recurring'
+            ? source.recurrence === 'monthly'
+              ? 'Cada mes'
+              : 'Meses elegidos'
+            : 'Puntual'}
+        </p>
+        <p>
+          <span class="text-muted">Desde:</span>
+          {formatPeriod(source.start_period)}
+        </p>
+        <p><span class="text-muted">Hasta:</span> {formatPeriod(source.end_period)}</p>
+        {
+          next && (
+            <p>
+              <span class="text-muted">Próximo ingreso:</span> {formatExpectedDate(next.expected_date)}
+            </p>
+          )
+        }
+      </div>
+    </section>
+
+    <section class="mt-8">
+      <div class="flex items-baseline justify-between gap-3">
+        <h2 class="text-[13px] font-semibold tracking-[0.08em] text-subtle uppercase">
+          Fechas previstas
+        </h2>
+        <p class="text-[12px] text-subtle">
+          {receivedCount} de {entries.length} recibidos
+        </p>
+      </div>
+
+      <FormMessage id="income-detail-message" class="mt-3" />
+
+      {loadError && (
+        <p role="alert" class="mt-3 rounded-2xl border border-danger/25 bg-danger/10 px-4 py-3 text-[13px] text-danger">
+          No pudimos cargar las fechas. Inténtalo de nuevo más tarde.
+        </p>
+      )}
+
+      {
+        entries.length === 0 ? (
+          <p class="mt-3 rounded-3xl bg-surface p-5 text-center text-[13px] text-muted ring-1 ring-line">
+            Este ingreso todavía no tiene fechas previstas. Edítalo para revisar el calendario.
+          </p>
+        ) : (
+          <div class="mt-3 flex flex-col gap-3">
+            {entries.map((entry) => (
+              <EntryCard entry={entry} editableAmount />
+            ))}
+          </div>
+        )
+      }
+    </section>
+  </div>
+</AppLayout>
+
+<script>
+  import { setupEntryActions } from '@/lib/client/income';
+
+  setupEntryActions('#income-detail-message');
+</script>

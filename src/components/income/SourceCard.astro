@@ -1,0 +1,49 @@
+---
+import Icon from '@/components/ui/Icon.astro';
+import { formatEur, formatExpectedDate, formatPeriod, nextPendingEntry } from '@/lib/income';
+import type { IncomeEntry, IncomeSource } from '@/lib/supabase/types';
+
+interface Props {
+  source: IncomeSource;
+  entries: IncomeEntry[];
+  class?: string;
+}
+
+const { source, entries, class: className } = Astro.props;
+const next = nextPendingEntry(entries);
+const pendingCount = entries.filter((entry) => !entry.received_at).length;
+---
+
+<a
+  href={`/app/ingresos/${source.id}`}
+  class:list={[
+    'block rounded-3xl bg-surface p-4 ring-1 ring-line transition-colors hover:bg-surface-2',
+    className,
+  ]}
+>
+  <div class="flex items-start gap-3">
+    <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
+      <Icon name="receive" class="size-5" />
+    </span>
+
+    <div class="min-w-0 flex-1">
+      <p class="truncate text-[16px] font-semibold tracking-[-0.01em]">{source.name}</p>
+      <p class="mt-0.5 text-[12px] text-muted">
+        {formatEur(source.amount_cents)} ·
+        {source.recurrence === 'monthly' ? 'Cada mes' : 'Meses elegidos'}
+      </p>
+    </div>
+
+    <Icon name="chevronRight" class="mt-2 size-4 shrink-0 text-subtle" />
+  </div>
+
+  <p class="mt-4 text-[13px]">
+    <span class="text-muted">Próximo ingreso:</span>
+    <span class="font-medium">{next ? formatExpectedDate(next.expected_date) : 'Ninguno pendiente'}</span>
+  </p>
+
+  <div class="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3 text-[12px] text-subtle">
+    <span>Hasta {formatPeriod(source.end_period)}</span>
+    <span>{pendingCount} de {entries.length} pendientes</span>
+  </div>
+</a>

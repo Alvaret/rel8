@@ -1,0 +1,155 @@
+---
+import AppLayout from '@/layouts/AppLayout.astro';
+import Button from '@/components/ui/Button.astro';
+import FormMessage from '@/components/ui/FormMessage.astro';
+import Icon from '@/components/ui/Icon.astro';
+import Input from '@/components/ui/Input.astro';
+import PeriodPicker from '@/components/income/PeriodPicker.astro';
+import RadioChips from '@/components/income/RadioChips.astro';
+
+const claims = Astro.locals.claims;
+if (!claims) {
+  return Astro.redirect('/login?next=%2Fapp%2Fingresos%2Fnuevo');
+}
+
+const now = new Date();
+const currentPeriod = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+const nextYearPeriod = `${now.getUTCFullYear() + 1}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+const today = now.toISOString().slice(0, 10);
+
+const months = Array.from({ length: 12 }, (_, index) => {
+  const month = new Intl.DateTimeFormat('es-ES', {
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(2020, index, 1)));
+
+  return { value: String(index + 1), label: month.replace('.', '') };
+});
+---
+
+<AppLayout title="Nuevo ingreso">
+  <div class="px-safe pt-safe pb-8">
+    <header class="flex h-12 items-center gap-3">
+      <a
+        href="/app/ingresos"
+        aria-label="Volver a ingresos"
+        class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted ring-1 ring-line transition-colors hover:text-text"
+      >
+        <Icon name="chevronLeft" class="size-5" />
+      </a>
+      <h1 class="text-[22px] font-semibold tracking-[-0.03em]">Nuevo ingreso</h1>
+    </header>
+
+    <form id="income-create-form" data-income-form class="mt-6 flex flex-col gap-5">
+      <Input
+        label="Nombre del ingreso"
+        name="name"
+        placeholder="Nómina, alquiler, freelance…"
+        autocomplete="off"
+        required
+        minlength={1}
+        maxlength={80}
+      />
+
+      <Input
+        label="Importe"
+        name="amount"
+        placeholder="1250,50"
+        inputmode="decimal"
+        hint="Escribe solo euros, por ejemplo 1250,50."
+        required
+      />
+
+      <RadioChips
+        name="type"
+        label="Tipo de ingreso"
+        value="recurring"
+        options={[
+          { value: 'one_time', label: 'Puntual' },
+          { value: 'recurring', label: 'Periódico' },
+        ]}
+      />
+
+      <div data-one-time-fields class="hidden">
+        <Input
+          label="Fecha prevista"
+          name="expectedDate"
+          type="date"
+          value={today}
+          hint="El mes del ingreso se ajusta automáticamente a esta fecha."
+          required
+        />
+      </div>
+
+      <div data-recurring-fields class="flex flex-col gap-5">
+        <RadioChips
+          name="recurrence"
+          label="Periodicidad"
+          value="monthly"
+          options={[
+            { value: 'monthly', label: 'Cada mes' },
+            { value: 'selected_months', label: 'Meses elegidos' },
+          ]}
+        />
+
+        <PeriodPicker label="Desde" name="startPeriod" value={currentPeriod} />
+        <PeriodPicker label="Hasta" name="endPeriod" value={nextYearPeriod} />
+
+        <fieldset data-selected-months-field class="hidden">
+          <legend class="mb-2 text-[13px] font-medium text-muted">Meses en los que se recibe</legend>
+          <div class="grid grid-cols-6 gap-2">
+            {
+              months.map((month) => (
+                <label class="cursor-pointer">
+                  <input type="checkbox" value={month.value} data-month-check class="peer sr-only" />
+                  <span class="block rounded-xl bg-surface-2 py-2 text-center text-[12px] font-semibold text-muted ring-1 ring-line transition-colors peer-checked:bg-white peer-checked:text-bg peer-focus-visible:ring-2 peer-focus-visible:ring-accent/60">
+                    {month.label}
+                  </span>
+                </label>
+              ))
+            }
+          </div>
+          <input type="hidden" name="selectedMonths" data-selected-months value="" />
+        </fieldset>
+      </div>
+
+      <FormMessage id="income-create-message" />
+
+      <Button type="submit" class="mt-1">Guardar ingreso</Button>
+    </form>
+  </div>
+</AppLayout>
+
+<script>
+  import { actions } from 'astro:actions';
+  import {
+    hideFormMessage,
+    readableError,
+    setSubmitting,
+    showFormMessage,
+  } from '@/lib/client/forms';
+  import { setupIncomeFields } from '@/lib/client/income';
+
+  setupIncomeFields();
+
+  const form = document.querySelector<HTMLFormElement>('#income-create-form');
+  const message = document.querySelector<HTMLElement>('#income-create-message');
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+
+    hideFormMessage(message);
+    setSubmitting(form, true);
+
+    const { data, error } = await actions.income.create(new FormData(form));
+
+    if (error) {
+      showFormMessage(message, readableError(error));
+      setSubmitting(form, false);
+      return;
+    }
+
+    window.location.assign(data?.sourceId ? `/app/ingresos/${data.sourceId}` : '/app/ingresos');
+  });
+</script>

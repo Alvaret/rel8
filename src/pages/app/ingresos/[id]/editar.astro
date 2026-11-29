@@ -1,0 +1,202 @@
+---
+import AppLayout from '@/layouts/AppLayout.astro';
+import Button from '@/components/ui/Button.astro';
+import FormMessage from '@/components/ui/FormMessage.astro';
+import Icon from '@/components/ui/Icon.astro';
+import Input from '@/components/ui/Input.astro';
+import PeriodPicker from '@/components/income/PeriodPicker.astro';
+import { formatEur } from '@/lib/income';
+import type { IncomeEntry, IncomeSource } from '@/lib/supabase/types';
+
+const claims = Astro.locals.claims;
+if (!claims) {
+  return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);
+}
+
+const id = Astro.params.id ?? '';
+if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+  return Astro.redirect('/app/ingresos');
+}
+
+const [sourceResult, entriesResult] = await Promise.all([
+  Astro.locals.supabase
+    .from('income_sources')
+    .select('*')
+    .eq('id', id)
+    .eq('user_id', claims.sub)
+    .maybeSingle(),
+  Astro.locals.supabase
+    .from('income_entries')
+    .select('expected_date')
+    .eq('source_id', id)
+    .eq('user_id', claims.sub)
+    .order('expected_date', { ascending: true })
+    .limit(1),
+]);
+
+if (!sourceResult.data) {
+  return Astro.redirect('/app/ingresos');
+}
+
+const source = sourceResult.data as IncomeSource;
+const firstEntry = (entriesResult.data ?? [])[0] as Pick<IncomeEntry, 'expected_date'> | undefined;
+const expectedDate = firstEntry?.expected_date ?? `${source.start_period}-01`;
+const selectedMonths = new Set(source.selected_months);
+
+const months = Array.from({ length: 12 }, (_, index) => {
+  const month = new Intl.DateTimeFormat('es-ES', {
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(2020, index, 1)));
+
+  return { value: String(index + 1), label: month.replace('.', '') };
+});
+---
+
+<AppLayout title={`Editar ${source.name}`}>
+  <div class="px-safe pt-safe pb-8">
+    <header class="flex h-12 items-center gap-3">
+      <a
+        href={`/app/ingresos/${source.id}`}
+        aria-label="Volver al detalle"
+        class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted ring-1 ring-line transition-colors hover:text-text"
+      >
+        <Icon name="chevronLeft" class="size-5" />
+      </a>
+      <h1 class="text-[22px] font-semibold tracking-[-0.03em]">Editar ingreso</h1>
+    </header>
+
+    <form
+      id="income-edit-form"
+      data-income-form
+      data-income-type={source.type}
+      class="mt-6 flex flex-col gap-5"
+    >
+      <input type="hidden" name="sourceId" value={source.id} />
+      <input type="hidden" name="type" value={source.type} />
+
+      <div class="rounded-2xl bg-surface-2 px-4 py-3 text-[12px] text-muted ring-1 ring-line">
+        {
+          source.type === 'recurring' ? (
+            <p>
+              Ingreso periódico ·{' '}
+              {source.recurrence === 'monthly' ? 'cada mes' : 'meses elegidos'}
+              <input type="hidden" name="recurrence" value={source.recurrence ?? 'monthly'} />
+            </p>
+          ) : (
+            <p>Ingreso puntual</p>
+          )
+        }
+      </div>
+
+      <Input
+        label="Nombre del ingreso"
+        name="name"
+        value={source.name}
+        required
+        minlength={1}
+        maxlength={80}
+      />
+
+      <Input
+        label="Importe"
+        name="amount"
+        value={(source.amount_cents / 100).toFixed(2).replace('.', ',')}
+        inputmode="decimal"
+        hint={`Importe actual: ${formatEur(source.amount_cents)}. Si lo cambias, indica desde qué mes aplicarlo.`}
+        required
+      />
+
+      <div data-one-time-fields class="hidden">
+        <Input
+          label="Fecha prevista"
+          name="expectedDate"
+          type="date"
+          value={expectedDate}
+          required
+        />
+      </div>
+
+      <div data-recurring-fields class="flex flex-col gap-5">
+        <PeriodPicker label="Desde" name="startPeriod" value={source.start_period} />
+        <PeriodPicker label="Hasta" name="endPeriod" value={source.end_period} />
+
+        <fieldset class:list={['flex flex-col gap-2', source.recurrence !== 'selected_months' && 'hidden']} data-selected-months-field>
+          <legend class="mb-2 text-[13px] font-medium text-muted">Meses en los que se recibe</legend>
+          <div class="grid grid-cols-6 gap-2">
+            {
+              months.map((month) => (
+                <label class="cursor-pointer">
+                  <input
+                    type="checkbox"
+                    value={month.value}
+                    data-month-check
+                    checked={selectedMonths.has(Number(month.value))}
+                    class="peer sr-only"
+                  />
+                  <span class="block rounded-xl bg-surface-2 py-2 text-center text-[12px] font-semibold text-muted ring-1 ring-line transition-colors peer-checked:bg-white peer-checked:text-bg peer-focus-visible:ring-2 peer-focus-visible:ring-accent/60">
+                    {month.label}
+                  </span>
+                </label>
+              ))
+            }
+          </div>
+          <input
+            type="hidden"
+            name="selectedMonths"
+            data-selected-months
+            value={source.selected_months.join(',')}
+          />
+        </fieldset>
+      </div>
+
+      <PeriodPicker
+        label="Aplicar el nuevo importe desde"
+        name="effectiveFrom"
+        value={source.start_period}
+        class="rounded-2xl bg-surface p-4 ring-1 ring-line"
+      />
+      <p class="-mt-3 text-[12px] leading-snug text-subtle">
+        Solo afecta a las fechas pendientes. Las ya recibidas se conservan.
+      </p>
+
+      <FormMessage id="income-edit-message" />
+
+      <Button type="submit" class="mt-1">Guardar cambios</Button>
+    </form>
+  </div>
+</AppLayout>
+
+<script>
+  import { actions } from 'astro:actions';
+  import {
+    hideFormMessage,
+    readableError,
+    setSubmitting,
+    showFormMessage,
+  } from '@/lib/client/forms';
+  import { setupIncomeFields } from '@/lib/client/income';
+
+  setupIncomeFields();
+
+  const form = document.querySelector<HTMLFormElement>('#income-edit-form');
+  const message = document.querySelector<HTMLElement>('#income-edit-message');
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+
+    hideFormMessage(message);
+    setSubmitting(form, true);
+
+    const { data, error } = await actions.income.updateSource(new FormData(form));
+
+    if (error) {
+      showFormMessage(message, readableError(error));
+      setSubmitting(form, false);
+      return;
+    }
+
+    window.location.assign(data?.sourceId ? `/app/ingresos/${data.sourceId}` : '/app/ingresos');
+  });
+</script>

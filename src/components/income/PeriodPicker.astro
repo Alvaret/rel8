@@ -1,0 +1,61 @@
+---
+interface Props {
+  label: string;
+  name: string;
+  value: string;
+  class?: string;
+}
+
+const { label, name, value, class: className } = Astro.props;
+const [selectedYear, selectedMonth] = value.split('-');
+const currentYear = new Date().getUTCFullYear();
+const firstYear = Math.min(currentYear - 2, Number(selectedYear) || currentYear);
+
+const years = Array.from({ length: 9 }, (_, index) => firstYear + index);
+const months = Array.from({ length: 12 }, (_, index) => {
+  const month = new Intl.DateTimeFormat('es-ES', {
+    month: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(2020, index, 1)));
+
+  return {
+    value: String(index + 1).padStart(2, '0'),
+    label: month.charAt(0).toUpperCase() + month.slice(1),
+  };
+});
+
+const selectClass =
+  'h-14 w-full appearance-none rounded-2xl border border-line bg-surface-2 px-4 text-[15px] text-text transition-colors outline-none hover:border-line-strong focus:border-white/25 focus:ring-2 focus:ring-accent/35 disabled:opacity-50';
+---
+
+<div class:list={['block', className]} data-period-picker>
+  <span class="mb-2 block text-[13px] font-medium text-muted">{label}</span>
+
+  <div class="grid grid-cols-[1.15fr_0.85fr] gap-2">
+    <select
+      aria-label={`Mes: ${label}`}
+      data-period-month
+      class={selectClass}
+    >
+      {
+        months.map((month) => (
+          <option value={month.value} selected={month.value === selectedMonth}>
+            {month.label}
+          </option>
+        ))
+      }
+    </select>
+
+    <select aria-label={`Año: ${label}`} data-period-year class={selectClass}>
+      {
+        years.map((year) => (
+          <option value={String(year)} selected={String(year) === selectedYear}>
+            {year}
+          </option>
+        ))
+      }
+    </select>
+  </div>
+
+  <input type="hidden" name={name} value={value} data-period-value />
+</div>

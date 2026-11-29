@@ -2,6 +2,7 @@
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import Logo from '@/components/ui/Logo.astro';
 import Button from '@/components/ui/Button.astro';
+import Icon from '@/components/ui/Icon.astro';
 
 if (Astro.locals.claims) {
   return Astro.redirect('/app');
@@ -9,8 +10,8 @@ if (Astro.locals.claims) {
 ---
 
 <BaseLayout
-  title="Rel8 · Tu cuenta, en orden"
-  description="Accede a tu espacio personal de forma rápida y segura, desde el móvil."
+  title="Rel8 · Tu centro de finanzas"
+  description="Controla tus ingresos, gastos mensuales y proyectos de ahorro desde un solo sitio."
 >
   <main
     class="mx-auto flex min-h-dvh w-full max-w-[440px] flex-col bg-bg px-safe pt-safe pb-safe sm:my-6 sm:min-h-[calc(100dvh-3rem)] sm:rounded-[2.5rem] sm:border sm:border-line sm:shadow-card"
@@ -27,13 +28,14 @@ if (Astro.locals.claims) {
 
     <section class="mt-12 animate-rise">
       <p class="text-[11px] font-semibold tracking-[0.2em] text-subtle uppercase">
-        Tu dinero, sin fricción
+        Tu centro de finanzas
       </p>
       <h1 class="mt-3 text-[38px] leading-[1.02] font-semibold tracking-[-0.05em]">
-        Todo en orden.<br />En un solo sitio.
+        Tus finanzas.<br />En un solo sitio.
       </h1>
       <p class="mt-4 max-w-[32ch] text-[15px] leading-relaxed text-muted">
-        Accede a tu espacio personal de forma rápida y segura. Sin fricción, desde el móvil.
+        Anota tus ingresos, controla tus gastos del mes y haz crecer tus proyectos de ahorro. Sin
+        hojas de cálculo.
       </p>
     </section>
 
@@ -51,18 +53,37 @@ if (Astro.locals.claims) {
         </span>
       </div>
 
-      <p class="relative mt-11 text-[11px] font-semibold tracking-[0.12em] text-bg/50 uppercase">
-        Saldo disponible
+      <p class="relative mt-8 text-[11px] font-semibold tracking-[0.12em] text-bg/50 uppercase">
+        Resumen del mes
       </p>
-      <p class="relative mt-1 text-[34px] font-semibold tracking-[-0.045em]">0,00 €</p>
 
-      <div class="relative mt-6 flex items-center justify-between">
-        <div class="flex gap-2">
-          <span class="size-8 rounded-full bg-bg/10"></span>
-          <span class="-ml-4 size-8 rounded-full bg-bg/15"></span>
-          <span class="-ml-4 size-8 rounded-full bg-bg/20"></span>
+      <div class="relative mt-3 grid grid-cols-3 gap-2">
+        <div>
+          <span class="flex items-center gap-1 text-[11px] font-medium text-bg/50">
+            <Icon name="receive" class="size-3.5" />
+            Ingresos
+          </span>
+          <p class="mt-1 text-[19px] font-semibold tracking-[-0.03em]">0,00 €</p>
         </div>
-        <span class="text-[11px] font-medium text-bg/50">•••• 4821</span>
+        <div>
+          <span class="flex items-center gap-1 text-[11px] font-medium text-bg/50">
+            <Icon name="send" class="size-3.5" />
+            Gastos
+          </span>
+          <p class="mt-1 text-[19px] font-semibold tracking-[-0.03em]">0,00 €</p>
+        </div>
+        <div>
+          <span class="flex items-center gap-1 text-[11px] font-medium text-bg/50">
+            <Icon name="sparkles" class="size-3.5" />
+            Ahorro
+          </span>
+          <p class="mt-1 text-[19px] font-semibold tracking-[-0.03em]">0,00 €</p>
+        </div>
+      </div>
+
+      <div class="relative mt-6 flex items-center justify-between border-t border-bg/10 pt-4">
+        <span class="text-[11px] font-medium text-bg/50">Proyectos de ahorro</span>
+        <span class="text-[11px] font-semibold">0 activos</span>
       </div>
     </div>
 
