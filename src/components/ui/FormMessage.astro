@@ -1,0 +1,16 @@
+---
+interface Props {
+  id: string;
+  class?: string;
+}
+
+const { id, class: className } = Astro.props;
+---
+
+<div
+  id={id}
+  data-form-message
+  role="alert"
+  aria-live="polite"
+  class:list={['hidden rounded-2xl border px-4 py-3 text-[13px] leading-snug', className]}
+></div>

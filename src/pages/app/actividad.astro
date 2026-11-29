@@ -1,0 +1,33 @@
+---
+import AppLayout from '@/layouts/AppLayout.astro';
+import Button from '@/components/ui/Button.astro';
+import Icon from '@/components/ui/Icon.astro';
+
+const claims = Astro.locals.claims;
+if (!claims) {
+  return Astro.redirect('/login?next=%2Fapp%2Factividad');
+}
+---
+
+<AppLayout title="Actividad">
+  <div class="px-safe pt-safe pb-8">
+    <header class="flex h-12 items-center">
+      <h1 class="text-[26px] font-semibold tracking-[-0.04em]">Actividad</h1>
+    </header>
+
+    <div class="mt-6 flex min-h-[52dvh] flex-col items-center justify-center text-center">
+      <span class="grid size-16 place-items-center rounded-full bg-surface-2 text-subtle ring-1 ring-line">
+        <Icon name="clock" class="size-7" />
+      </span>
+
+      <h2 class="mt-5 text-[19px] font-semibold tracking-[-0.02em]">Aún no hay movimientos</h2>
+      <p class="mt-2 max-w-[28ch] text-[14px] leading-relaxed text-muted">
+        Cuando empieces a usar tu cuenta, aquí verás toda la actividad en orden.
+      </p>
+
+      <Button href="/app" variant="secondary" size="md" class="mt-6 w-auto">
+        Volver al inicio
+      </Button>
+    </div>
+  </div>
+</AppLayout>

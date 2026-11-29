@@ -1,0 +1,87 @@
+---
+import Icon from './Icon.astro';
+
+interface Props {
+  label: string;
+  name: string;
+  id?: string;
+  type?: 'text' | 'email' | 'password' | 'tel' | 'number' | 'url';
+  placeholder?: string;
+  autocomplete?: string;
+  inputmode?: 'text' | 'email' | 'numeric' | 'tel' | 'url' | 'search' | 'none' | 'decimal';
+  required?: boolean;
+  autofocus?: boolean;
+  value?: string;
+  hint?: string;
+  minlength?: number;
+  maxlength?: number;
+  pattern?: string;
+  disabled?: boolean;
+  class?: string;
+}
+
+const {
+  label,
+  name,
+  id = `field-${name}`,
+  type = 'text',
+  placeholder,
+  autocomplete,
+  inputmode,
+  required = false,
+  autofocus = false,
+  value,
+  hint,
+  minlength,
+  maxlength,
+  pattern,
+  disabled = false,
+  class: className,
+} = Astro.props;
+
+const hintId = hint ? `${id}-hint` : undefined;
+const isPassword = type === 'password';
+---
+
+<label class:list={['block', className]} for={id}>
+  <span class="mb-2 block text-[13px] font-medium text-muted">{label}</span>
+
+  <span class="relative block">
+    <input
+      id={id}
+      name={name}
+      type={type}
+      placeholder={placeholder}
+      autocomplete={autocomplete}
+      inputmode={inputmode}
+      required={required}
+      autofocus={autofocus}
+      value={value}
+      minlength={minlength}
+      maxlength={maxlength}
+      pattern={pattern}
+      disabled={disabled}
+      aria-describedby={hintId}
+      class:list={[
+        'h-14 w-full rounded-2xl border border-line bg-surface-2 px-4 text-[15px] text-text placeholder:text-subtle transition-colors outline-none hover:border-line-strong focus:border-white/25 focus:bg-surface-2/80 focus:ring-2 focus:ring-accent/35 disabled:opacity-50',
+        isPassword && 'pr-12',
+      ]}
+    />
+
+    {
+      isPassword && (
+        <button
+          type="button"
+          data-password-toggle
+          aria-label="Mostrar contraseña"
+          class="absolute top-1/2 right-2 grid size-10 -translate-y-1/2 place-items-center rounded-full text-subtle transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+        >
+          <span data-eye-open class="grid place-items-center"><Icon name="eye" class="size-5" /></span>
+          <span data-eye-closed class="hidden grid place-items-center"><Icon name="eyeOff" class="size-5" /></span>
+        </button>
+      )
+    }
+  </span>
+
+  {hint && <span id={hintId} class="mt-2 block text-[12px] leading-snug text-subtle">{hint}</span>}
+</label>

@@ -1,0 +1,46 @@
+---
+import AuthLayout from '@/layouts/AuthLayout.astro';
+
+const sections = [
+  {
+    title: '1. Sobre Rel8',
+    body: 'Rel8 es una aplicación de demostración para gestionar tu cuenta de forma sencilla y segura. Este texto es un borrador y debe sustituirse por los términos legales definitivos antes de publicar el servicio.',
+  },
+  {
+    title: '2. Tu cuenta',
+    body: 'Eres responsable de mantener la confidencialidad de tus credenciales y de la actividad realizada desde tu cuenta. Si detectas un acceso no autorizado, cambia tu contraseña y contacta con nosotros.',
+  },
+  {
+    title: '3. Datos personales',
+    body: 'Tratamos los datos necesarios para crear y mantener tu cuenta: nombre, email y datos técnicos de la sesión. No compartimos tus datos con terceros salvo obligación legal o proveedores necesarios para el servicio.',
+  },
+  {
+    title: '4. Seguridad',
+    body: 'Las sesiones se gestionan mediante cookies seguras y tokens de corta duración. Las contraseñas se almacenan cifradas por nuestro proveedor de autenticación y nunca tenemos acceso a ellas.',
+  },
+  {
+    title: '5. Contacto',
+    body: 'Para cualquier duda sobre estos términos o sobre tus datos, escríbenos a hola@rel8.app.',
+  },
+];
+---
+
+<AuthLayout
+  title="Legal"
+  subtitle="Términos de uso y política de privacidad."
+  backHref="/"
+  backLabel="Inicio"
+>
+  <div class="flex flex-col gap-6 pb-4">
+    {
+      sections.map((section) => (
+        <section>
+          <h2 class="text-[15px] font-semibold tracking-[-0.01em]">{section.title}</h2>
+          <p class="mt-2 text-[13px] leading-relaxed text-muted">{section.body}</p>
+        </section>
+      ))
+    }
+
+    <p class="text-[11px] text-subtle">Última actualización: noviembre de 2026.</p>
+  </div>
+</AuthLayout>

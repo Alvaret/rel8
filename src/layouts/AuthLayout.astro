@@ -1,0 +1,58 @@
+---
+import BaseLayout from './BaseLayout.astro';
+import Logo from '@/components/ui/Logo.astro';
+import Icon from '@/components/ui/Icon.astro';
+
+interface Props {
+  title: string;
+  subtitle?: string;
+  backHref?: string;
+  backLabel?: string;
+}
+
+const { title, subtitle, backHref, backLabel = 'Volver' } = Astro.props;
+---
+
+<BaseLayout title={`${title} · Rel8`} noIndex>
+  <main
+    class="mx-auto flex min-h-dvh w-full max-w-[440px] flex-col bg-bg sm:my-6 sm:min-h-[calc(100dvh-3rem)] sm:overflow-hidden sm:rounded-[2.5rem] sm:border sm:border-line sm:shadow-card"
+  >
+    <div class="flex flex-1 flex-col px-safe pt-safe pb-safe">
+      <header class="flex h-12 items-center justify-between">
+        {
+          backHref ? (
+            <a
+              href={backHref}
+              class="-ml-2 inline-flex items-center gap-1 rounded-full px-2 py-2 text-[13px] font-medium text-muted transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+            >
+              <Icon name="chevronLeft" class="size-5" />
+              {backLabel}
+            </a>
+          ) : (
+            <Logo />
+          )
+        }
+
+        <a
+          href="/"
+          class="rounded-full px-3 py-2 text-[13px] font-medium text-subtle transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+        >
+          Ayuda
+        </a>
+      </header>
+
+      <div class="mt-9 animate-rise">
+        <h1 class="text-[32px] leading-[1.08] font-semibold tracking-[-0.045em]">{title}</h1>
+        {
+          subtitle && (
+            <p class="mt-2.5 max-w-[34ch] text-[15px] leading-relaxed text-muted">{subtitle}</p>
+          )
+        }
+      </div>
+
+      <div class="mt-8 flex flex-1 flex-col">
+        <slot />
+      </div>
+    </div>
+  </main>
+</BaseLayout>

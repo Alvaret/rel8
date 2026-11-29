@@ -1,0 +1,40 @@
+---
+import { initials } from '@/lib/auth';
+
+interface Props {
+  name: string;
+  src?: string | null;
+  size?: 'sm' | 'md' | 'lg';
+  class?: string;
+}
+
+const { name, src, size = 'md', class: className } = Astro.props;
+
+const dimensions = {
+  sm: 'size-9 text-[12px]',
+  md: 'size-11 text-[13px]',
+  lg: 'size-16 text-[19px]',
+} as const;
+---
+
+{
+  src ? (
+    <img
+      src={src}
+      alt={name}
+      referrerpolicy="no-referrer"
+      class:list={['rounded-full bg-surface-2 object-cover ring-1 ring-line', dimensions[size], className]}
+    />
+  ) : (
+    <span
+      class:list={[
+        'grid place-items-center rounded-full bg-surface-2 font-semibold text-text ring-1 ring-line',
+        dimensions[size],
+        className,
+      ]}
+      aria-hidden="true"
+    >
+      {initials(name)}
+    </span>
+  )
+}

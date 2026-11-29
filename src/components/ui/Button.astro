@@ -1,0 +1,57 @@
+---
+interface Props {
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  size?: 'md' | 'lg';
+  href?: string;
+  type?: 'button' | 'submit';
+  full?: boolean;
+  disabled?: boolean;
+  id?: string;
+  class?: string;
+  [key: string]: unknown;
+}
+
+const {
+  variant = 'primary',
+  size = 'lg',
+  href,
+  type = 'button',
+  full = true,
+  disabled = false,
+  id,
+  class: className,
+  ...rest
+} = Astro.props;
+
+const variants = {
+  primary:
+    'bg-white text-bg hover:bg-white/90 active:bg-white/85 shadow-[0_10px_30px_-14px_rgba(255,255,255,0.5)]',
+  secondary: 'bg-surface-2 text-text ring-1 ring-line hover:bg-surface-3 active:bg-surface-3',
+  ghost: 'bg-transparent text-text hover:bg-white/5 active:bg-white/10',
+  danger: 'bg-danger/10 text-danger ring-1 ring-danger/20 hover:bg-danger/15',
+};
+
+const sizes = {
+  md: 'h-11 px-5 text-[14px]',
+  lg: 'h-14 px-6 text-[15px]',
+};
+
+const Tag = href ? 'a' : 'button';
+---
+
+<Tag
+  id={id}
+  href={href}
+  type={href ? undefined : type}
+  disabled={href ? undefined : disabled}
+  class:list={[
+    'inline-flex select-none items-center justify-center gap-2 rounded-full font-semibold tracking-[-0.01em] transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:opacity-50',
+    variants[variant],
+    sizes[size],
+    full && 'w-full',
+    className,
+  ]}
+  {...rest}
+>
+  <slot />
+</Tag>

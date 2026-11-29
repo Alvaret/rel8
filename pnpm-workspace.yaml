@@ -1,0 +1,5 @@
+minimumReleaseAgeExclude:
+  - '@unplugin-pwa/core@0.0.10'
+  - '@unplugin-pwa/inspector@0.0.10'
+  - '@unplugin-pwa/vite@0.0.10'
+  - '@vite-pwa/astro@2.0.5'

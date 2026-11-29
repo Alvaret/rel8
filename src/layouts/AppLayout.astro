@@ -1,0 +1,22 @@
+---
+import BaseLayout from './BaseLayout.astro';
+import BottomNav from '@/components/BottomNav.astro';
+
+interface Props {
+  title?: string;
+}
+
+const { title } = Astro.props;
+---
+
+<BaseLayout title={title ? `${title} · Rel8` : 'Rel8'} noIndex>
+  <div
+    class="mx-auto flex min-h-dvh w-full max-w-[440px] flex-col bg-bg sm:border-x sm:border-line"
+  >
+    <main class="flex-1">
+      <slot />
+    </main>
+
+    <BottomNav />
+  </div>
+</BaseLayout>
