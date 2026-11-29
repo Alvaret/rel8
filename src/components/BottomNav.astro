@@ -20,7 +20,7 @@ function isActive(href: string): boolean {
   aria-label="Navegación principal"
 >
   <div
-    class="mx-auto flex w-full max-w-[440px] items-stretch justify-around px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+    class="mx-auto flex w-full max-w-[440px] items-stretch justify-around px-3 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)]"
   >
     {
       items.map((item) => {

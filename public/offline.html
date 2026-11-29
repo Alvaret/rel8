@@ -30,7 +30,10 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        padding: 24px max(24px, env(safe-area-inset-left)) max(24px, env(safe-area-inset-bottom));
+        padding:
+          max(24px, calc(env(safe-area-inset-top, 0px) + 12px))
+          max(24px, calc(env(safe-area-inset-left, 0px) + 24px))
+          max(24px, calc(env(safe-area-inset-bottom, 0px) + 12px));
         background: #060708;
         color: var(--text);
         font-family:

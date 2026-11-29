@@ -52,6 +52,13 @@
     color-scheme: dark;
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar {
+    display: none;
   }
 
   body {
@@ -81,16 +88,16 @@
 }
 
 @utility pt-safe {
-  padding-top: max(1rem, env(safe-area-inset-top));
+  padding-top: calc(env(safe-area-inset-top, 0px) + 1rem);
 }
 
 @utility pb-safe {
-  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.25rem);
 }
 
 @utility px-safe {
-  padding-left: max(1.5rem, env(safe-area-inset-left));
-  padding-right: max(1.5rem, env(safe-area-inset-right));
+  padding-left: calc(env(safe-area-inset-left, 0px) + 1.5rem);
+  padding-right: calc(env(safe-area-inset-right, 0px) + 1.5rem);
 }
 
 @keyframes rise {
