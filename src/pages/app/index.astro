@@ -1,162 +1,330 @@
 ---
 import AppLayout from '@/layouts/AppLayout.astro';
-import Avatar from '@/components/Avatar.astro';
 import Icon from '@/components/ui/Icon.astro';
-import {
-  firstName as getFirstName,
-  resolveAvatarUrl,
-  resolveDisplayName,
-} from '@/lib/auth';
-import { loadProfile } from '@/lib/profile';
+import { formatEur } from '@/lib/finance';
+import { loadMonthSummary, normalizePeriod, shiftPeriod, formatPeriodLabel } from '@/lib/summary';
+import type { ExpenseEntry, ExpenseSource, SavingsContribution, SavingsProject } from '@/lib/supabase/types';
 
 const claims = Astro.locals.claims;
-if (!claims) {
-  return Astro.redirect('/login?next=%2Fapp');
-}
+if (!claims) return Astro.redirect('/login?next=%2Fapp');
 
-const profile = await loadProfile(Astro.locals.supabase, claims);
-const name = resolveDisplayName(profile, claims);
-const firstName = getFirstName(name);
-const avatarUrl = resolveAvatarUrl(profile, claims);
-const email = profile?.email ?? claims.email ?? '';
+const period = normalizePeriod(Astro.url.searchParams.get('mes'));
+const prevPeriod = shiftPeriod(period, -1);
+const nextPeriod = shiftPeriod(period, 1);
+const periodLabel = formatPeriodLabel(period);
+const today = new Date().toISOString().slice(0, 10);
 
 const passwordUpdated = Astro.url.searchParams.get('updated') === 'password';
 
-const quickLinks = [
-  { href: '/app/actividad', label: 'Actividad', icon: 'activity' },
-  { href: '/app/perfil', label: 'Perfil', icon: 'user' },
-  { href: '/app/perfil#seguridad', label: 'Seguridad', icon: 'shield' },
-  { href: '/legal', label: 'Ayuda', icon: 'mail' },
-] as const;
+const [summary, projectsResult, contributionsResult, monthContribsResult, expenseEntriesResult, expenseSourcesResult] = await Promise.all([
+  loadMonthSummary(Astro.locals.supabase, claims.sub, period),
+  Astro.locals.supabase.from('savings_projects').select('*').eq('user_id', claims.sub).is('archived_at', null).gt('monthly_contribution_cents', 0).order('created_at', { ascending: false }),
+  Astro.locals.supabase.from('savings_contributions').select('project_id, amount_cents').eq('user_id', claims.sub).eq('period', period),
+  Astro.locals.supabase.from('savings_contributions').select('amount_cents').eq('user_id', claims.sub).eq('period', period),
+  Astro.locals.supabase.from('expense_entries').select('*').eq('user_id', claims.sub).eq('period', period).is('paid_at', null).order('expected_date', { ascending: true }),
+  Astro.locals.supabase.from('expense_sources').select('id,name,category').eq('user_id', claims.sub),
+]);
+
+const projects = (projectsResult.data ?? []) as SavingsProject[];
+const monthContribs = (contributionsResult.data ?? []) as Pick<SavingsContribution, 'project_id' | 'amount_cents'>[];
+const savedThisMonth = (monthContribsResult.data ?? []).reduce((t, r: any) => t + (r.amount_cents ?? 0), 0);
+const pendingExpenses = ((expenseEntriesResult.data ?? []) as ExpenseEntry[]);
+const pendingExpenseTotal = pendingExpenses.reduce((t, e) => t + e.amount_cents, 0);
+const sourceMap = new Map(((expenseSourcesResult.data ?? []) as Pick<ExpenseSource, 'id' | 'name' | 'category'>[]).map((s) => [s.id, s]));
+
+const contribByProject = new Map<string, number>();
+for (const c of monthContribs) contribByProject.set(c.project_id, (contribByProject.get(c.project_id) ?? 0) + c.amount_cents);
+
+const maxSummary = Math.max(summary.incomeCents, summary.expenseCents, summary.savingsCents, 1);
+const bar = (value: number) => Math.max(6, Math.round((value / maxSummary) * 100));
+const net = summary.incomeCents - summary.expenseCents - summary.savingsCents;
 ---
 
 <AppLayout title="Inicio">
-  <div class="px-safe pt-safe pb-8">
-    <header class="flex items-center justify-between gap-4">
-      <div class="min-w-0">
-        <p class="text-[13px] text-subtle">Tu cuenta</p>
-        <h1 class="mt-1 truncate text-[26px] leading-tight font-semibold tracking-[-0.04em]">
-          Hola, {firstName}
-        </h1>
+  <div class="px-safe pt-safe pb-4">
+    <header class="flex items-center justify-between gap-3">
+      <div>
+        <p class="text-[13px] text-subtle">Resumen mensual</p>
+        <h1 class="mt-1 text-[26px] leading-tight font-semibold tracking-[-0.04em]">Inicio</h1>
       </div>
-
-      <div class="flex shrink-0 items-center gap-1.5">
-        <button
-          type="button"
-          aria-label="Notificaciones"
-          class="grid size-11 place-items-center rounded-full text-muted transition-colors hover:bg-white/5 hover:text-text focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
-        >
-          <Icon name="bell" class="size-5" />
-        </button>
-
-        <a
-          href="/app/perfil"
-          class="rounded-full focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
-          aria-label="Ver perfil"
-        >
-          <Avatar name={name} src={avatarUrl} />
+      <div class="flex items-center gap-1 rounded-full bg-surface-2 p-1 ring-1 ring-line">
+        <a href={`/app?mes=${prevPeriod}`} aria-label="Mes anterior" class="grid size-8 place-items-center rounded-full text-muted hover:bg-white/5 hover:text-text">
+          <Icon name="chevronLeft" class="size-4" />
+        </a>
+        <span class="min-w-[118px] px-1 text-center text-[12px] font-medium text-text">{periodLabel}</span>
+        <a href={`/app?mes=${nextPeriod}`} aria-label="Mes siguiente" class="grid size-8 place-items-center rounded-full text-muted hover:bg-white/5 hover:text-text">
+          <Icon name="chevronRight" class="size-4" />
         </a>
       </div>
     </header>
 
     {
       passwordUpdated && (
-        <div class="mt-5 flex items-start gap-3 rounded-2xl border border-success/25 bg-success/10 px-4 py-3 text-[13px] leading-snug text-success">
-          <Icon name="check" class="mt-0.5 size-4 shrink-0" />
+        <div class="mt-4 flex items-start gap-3 rounded-2xl border border-success/25 bg-success/10 px-4 py-3 text-[13px] leading-snug text-success">
+          <span class="mt-0.5 shrink-0">✓</span>
           Contraseña actualizada correctamente.
         </div>
       )
     }
 
-    <section
-      class="mt-7 overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-surface-2 to-surface p-5 ring-1 ring-line"
-    >
-      <div class="flex items-center justify-between">
-        <span class="text-[13px] text-muted">Saldo disponible</span>
-        <span
-          class="rounded-full bg-white/[0.06] px-2.5 py-1 text-[10px] font-semibold tracking-[0.12em] text-subtle uppercase"
-        >
-          Demo
-        </span>
-      </div>
+    <div class="mt-4 flex items-center justify-center gap-2" aria-hidden="true">
+      <span class="h-1.5 w-5 rounded-full bg-white/70" data-dot="0"></span>
+      <span class="h-1.5 w-1.5 rounded-full bg-white/20" data-dot="1"></span>
+      <span class="h-1.5 w-1.5 rounded-full bg-white/20" data-dot="2"></span>
+    </div>
 
-      <p class="mt-3 text-[38px] leading-none font-semibold tracking-[-0.045em]">0,00 €</p>
+    <div id="home-slides" class="mt-4 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <!-- Slide 1: Resumen -->
+      <section class="w-full shrink-0 snap-center" data-slide="0">
+        <div class="rounded-[1.75rem] bg-gradient-to-br from-surface-2 to-surface p-5 ring-1 ring-line">
+          <div class="flex items-center justify-between">
+            <span class="text-[13px] text-muted">Balance del mes</span>
+            <span class="rounded-full bg-white/[0.06] px-2.5 py-1 text-[10px] font-semibold tracking-[0.12em] text-subtle uppercase">{period}</span>
+          </div>
+          <p class:list={['mt-3 text-[34px] leading-none font-semibold tracking-[-0.045em]', net >= 0 ? 'text-text' : 'text-rose-300']}>{formatEur(net)}</p>
+          <p class="mt-2 text-[12px] text-subtle">Ingresos − gastos − ahorro registrado</p>
 
-      <div class="mt-6 flex items-center justify-between">
-        <span class="flex items-center gap-2 text-[12px] text-subtle">
-          <span class="size-1.5 rounded-full bg-success"></span>
-          Sesión protegida
-        </span>
-        <Icon name="card" class="size-5 text-subtle" />
-      </div>
-    </section>
-
-    <section class="mt-6 grid grid-cols-4 gap-2">
-      {
-        quickLinks.map((link) => (
-          <a
-            href={link.href}
-            class="group flex flex-col items-center gap-2 rounded-2xl py-2 text-center transition-colors"
-          >
-            <span class="grid size-14 place-items-center rounded-2xl bg-surface-2 text-muted ring-1 ring-line transition-colors group-hover:bg-surface-3 group-hover:text-text">
-              <Icon name={link.icon} class="size-[22px]" />
-            </span>
-            <span class="text-[11px] font-medium text-muted">{link.label}</span>
-          </a>
-        ))
-      }
-    </section>
-
-    <section class="mt-8">
-      <div class="flex items-center justify-between">
-        <h2 class="text-[15px] font-semibold tracking-[-0.01em]">Tu cuenta</h2>
-        <a
-          href="/app/perfil"
-          class="rounded-full text-[13px] font-medium text-muted transition-colors hover:text-text"
-        >
-          Ver todo
-        </a>
-      </div>
-
-      <div class="mt-3 overflow-hidden rounded-3xl bg-surface ring-1 ring-line">
-        <div class="flex items-center gap-3 px-4 py-4">
-          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted">
-            <Icon name="mail" class="size-5" />
-          </span>
-          <div class="min-w-0 flex-1">
-            <p class="text-[12px] text-subtle">Email</p>
-            <p class="truncate text-[14px] font-medium">{email}</p>
+          <div class="mt-6 space-y-3">
+            <div>
+              <div class="mb-1.5 flex items-center justify-between text-[13px]"><span class="text-muted">Ingresos</span><span class="font-medium text-emerald-300">{formatEur(summary.incomeCents)}</span></div>
+              <div class="h-2.5 rounded-full bg-white/[0.06]"><div class="h-full rounded-full bg-emerald-400" style={`width:${bar(summary.incomeCents)}%`}></div></div>
+            </div>
+            <div>
+              <div class="mb-1.5 flex items-center justify-between text-[13px]"><span class="text-muted">Gastos</span><span class="font-medium text-rose-300">{formatEur(summary.expenseCents)}</span></div>
+              <div class="h-2.5 rounded-full bg-white/[0.06]"><div class="h-full rounded-full bg-rose-400" style={`width:${bar(summary.expenseCents)}%`}></div></div>
+            </div>
+            <div>
+              <div class="mb-1.5 flex items-center justify-between text-[13px]"><span class="text-muted">Ahorro</span><span class="font-medium text-sky-300">{formatEur(summary.savingsCents)}</span></div>
+              <div class="h-2.5 rounded-full bg-white/[0.06]"><div class="h-full rounded-full bg-sky-400" style={`width:${bar(summary.savingsCents)}%`}></div></div>
+            </div>
           </div>
         </div>
 
-        <div class="mx-4 h-px bg-line"></div>
-
-        <a href="/reset-password" class="flex items-center gap-3 px-4 py-4 transition-colors hover:bg-white/[0.03]">
-          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted">
-            <Icon name="lock" class="size-5" />
-          </span>
-          <div class="min-w-0 flex-1">
-            <p class="text-[12px] text-subtle">Contraseña</p>
-            <p class="text-[14px] font-medium">Cambiar contraseña</p>
+        <div class="mt-4 rounded-3xl bg-surface p-4 ring-1 ring-line">
+          <h2 class="text-[13px] font-semibold tracking-[0.06em] text-subtle uppercase">Acumulado hasta {periodLabel.toLowerCase()}</h2>
+          <div class="mt-3 space-y-3 text-[13px]">
+            <div class="flex justify-between"><span class="text-muted">Ingresos</span><span>{formatEur(summary.incomeAccumCents)}</span></div>
+            <div class="flex justify-between"><span class="text-muted">Gastos</span><span>{formatEur(summary.expenseAccumCents)}</span></div>
+            <div class="flex justify-between"><span class="text-muted">Ahorro</span><span>{formatEur(summary.savingsAccumCents)}</span></div>
           </div>
-          <Icon name="chevronRight" class="size-4 shrink-0 text-subtle" />
-        </a>
-
-        <div class="mx-4 h-px bg-line"></div>
-
-        <div class="flex items-center gap-3 px-4 py-4">
-          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted">
-            <Icon name="shield" class="size-5" />
-          </span>
-          <div class="min-w-0 flex-1">
-            <p class="text-[12px] text-subtle">Seguridad</p>
-            <p class="text-[14px] font-medium">Sesión activa en este dispositivo</p>
-          </div>
-          <span class="size-2 shrink-0 rounded-full bg-success"></span>
+          <p class="mt-4 text-[11px] leading-relaxed text-subtle">Cálculo derivado de tus registros. No es un saldo bancario.</p>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <p class="mt-6 text-center text-[11px] text-subtle">rel8 · v0.1.0</p>
+      <!-- Slide 2: Ahorros -->
+      <section class="w-full shrink-0 snap-center" data-slide="1">
+        <div class="rounded-[1.75rem] bg-gradient-to-br from-emerald-500/10 to-surface p-5 ring-1 ring-line">
+          <p class="text-[13px] text-muted">Ahorrado este mes</p>
+          <p class="mt-3 text-[34px] leading-none font-semibold tracking-[-0.045em] text-emerald-300">{formatEur(savedThisMonth)}</p>
+          <p class="mt-2 text-[12px] text-subtle">Suma de aportes registrados en {periodLabel.toLowerCase()}.</p>
+        </div>
+
+        <div class="mt-4">
+          <h2 class="text-[13px] font-semibold tracking-[0.08em] text-subtle uppercase">Ahorros del mes</h2>
+          {projects.length === 0 ? (
+            <div class="mt-3 rounded-3xl bg-surface p-5 text-center ring-1 ring-line">
+              <p class="text-[14px] font-medium">No tienes proyectos con cuota mensual</p>
+              <p class="mt-1 text-[12px] text-muted">Crea un proyecto con cuota en Gestión &gt; Ahorros para verlo aquí.</p>
+            </div>
+          ) : (
+            <div class="mt-3 flex flex-col gap-3">
+              {projects.map((p) => {
+                const contributed = contribByProject.get(p.id) ?? 0;
+                const done = contributed >= p.monthly_contribution_cents;
+                return (
+                  <button
+                    type="button"
+                    class="w-full rounded-2xl bg-surface p-4 text-left ring-1 ring-line transition-colors hover:bg-surface-2/40"
+                    data-open-savings
+                    data-project-id={p.id}
+                    data-project-name={p.name}
+                    data-default-amount={(p.monthly_contribution_cents / 100).toFixed(2).replace('.', ',')}
+                    data-contributed={(contributed / 100).toFixed(2).replace('.', ',')}
+                  >
+                    <div class="flex items-start justify-between gap-3">
+                      <div class="min-w-0">
+                        <p class="truncate text-[15px] font-medium">{p.name}</p>
+                        <p class="mt-1 text-[12px] text-muted">Cuota {formatEur(p.monthly_contribution_cents)} · Aportado {formatEur(contributed)}</p>
+                      </div>
+                      <span class:list={['shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold', done ? 'bg-emerald-400/15 text-emerald-300' : 'bg-white/[0.06] text-muted']}>
+                        {done ? 'Cumplido' : 'Aportar'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <!-- Slide 3: Gastos -->
+      <section class="w-full shrink-0 snap-center" data-slide="2">
+        <div class="rounded-[1.75rem] bg-gradient-to-br from-rose-500/10 to-surface p-5 ring-1 ring-line">
+          <p class="text-[13px] text-muted">Pendiente por pagar</p>
+          <p class="mt-3 text-[34px] leading-none font-semibold tracking-[-0.045em] text-rose-300">{formatEur(pendingExpenseTotal)}</p>
+          <p class="mt-2 text-[12px] text-subtle">{pendingExpenses.length === 0 ? 'Sin pagos pendientes este mes.' : `${pendingExpenses.length} ${pendingExpenses.length === 1 ? 'pago pendiente' : 'pagos pendientes'} en ${periodLabel.toLowerCase()}.`}</p>
+        </div>
+
+        <div class="mt-4">
+          <h2 class="text-[13px] font-semibold tracking-[0.08em] text-subtle uppercase">Gastos pendientes</h2>
+          {pendingExpenses.length === 0 ? (
+            <div class="mt-3 rounded-3xl bg-surface p-5 text-center ring-1 ring-line">
+              <p class="text-[14px] font-medium">No hay gastos pendientes</p>
+              <p class="mt-1 text-[12px] text-muted">Los gastos pendientes de este mes aparecerán aquí.</p>
+            </div>
+          ) : (
+            <div class="mt-3 flex flex-col gap-3">
+              {pendingExpenses.map((entry) => {
+                const source = sourceMap.get(entry.source_id);
+                return (
+                  <button
+                    type="button"
+                    class="w-full rounded-2xl bg-surface p-4 text-left ring-1 ring-line transition-colors hover:bg-surface-2/40"
+                    data-open-expense
+                    data-entry-id={entry.id}
+                    data-name={source?.name ?? 'Gasto'}
+                    data-amount={formatEur(entry.amount_cents)}
+                    data-date={entry.expected_date}
+                    data-category={source?.category === 'financing' ? 'Financiación' : 'Planificado'}
+                  >
+                    <div class="flex items-start justify-between gap-3">
+                      <div class="min-w-0">
+                        <p class="truncate text-[15px] font-medium">{source?.name ?? 'Gasto'}</p>
+                        <p class="mt-1 text-[12px] text-muted">Previsto: {entry.expected_date}</p>
+                      </div>
+                      <div class="shrink-0 text-right">
+                        <p class="text-[14px] font-semibold tabular-nums">{formatEur(entry.amount_cents)}</p>
+                        <p class="mt-1 text-[11px] text-rose-300">Pendiente</p>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
   </div>
+
+  <!-- Popup aporte ahorro -->
+  <dialog id="savings-popup" class="m-auto w-[min(92vw,420px)] rounded-3xl border border-line bg-bg p-0 text-text backdrop:bg-black/60">
+    <form id="savings-popup-form" class="p-5">
+      <input type="hidden" name="projectId" id="savings-project-id" />
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <p class="text-[12px] text-subtle">Registrar aporte</p>
+          <h3 id="savings-popup-title" class="mt-1 text-[20px] font-semibold tracking-[-0.02em]">Ahorro</h3>
+        </div>
+        <button type="button" id="savings-popup-close" class="grid size-9 place-items-center rounded-full bg-surface-2 text-muted ring-1 ring-line">✕</button>
+      </div>
+      <p id="savings-popup-hint" class="mt-2 text-[13px] text-muted"></p>
+      <div class="mt-4 space-y-4">
+        <label class="block">
+          <span class="mb-2 block text-[13px] font-medium text-muted">Importe</span>
+          <input id="savings-amount" name="amount" inputmode="decimal" required class="w-full rounded-2xl border border-line bg-surface px-4 py-3.5 text-[15px] text-text outline-none focus:border-accent/50" />
+        </label>
+        <label class="block">
+          <span class="mb-2 block text-[13px] font-medium text-muted">Fecha</span>
+          <input id="savings-date" name="contributionDate" type="date" value={today} required class="w-full rounded-2xl border border-line bg-surface px-4 py-3.5 text-[15px] text-text outline-none focus:border-accent/50" />
+        </label>
+      </div>
+      <p id="savings-popup-error" class="mt-3 hidden rounded-2xl border border-danger/25 bg-danger/10 px-4 py-3 text-[13px] text-danger"></p>
+      <button type="submit" class="mt-5 w-full rounded-2xl bg-white px-4 py-3.5 text-[14px] font-semibold text-bg">Confirmar aporte</button>
+    </form>
+  </dialog>
+
+  <!-- Popup pago gasto -->
+  <dialog id="expense-popup" class="m-auto w-[min(92vw,420px)] rounded-3xl border border-line bg-bg p-0 text-text backdrop:bg-black/60">
+    <form id="expense-popup-form" class="p-5">
+      <input type="hidden" name="entryId" id="expense-entry-id" />
+      <input type="hidden" name="paid" value="true" />
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <p id="expense-popup-cat" class="text-[12px] text-subtle">Gasto</p>
+          <h3 id="expense-popup-title" class="mt-1 text-[20px] font-semibold tracking-[-0.02em]">Gasto</h3>
+        </div>
+        <button type="button" id="expense-popup-close" class="grid size-9 place-items-center rounded-full bg-surface-2 text-muted ring-1 ring-line">✕</button>
+      </div>
+      <div class="mt-4 space-y-2 rounded-2xl bg-surface p-4 ring-1 ring-line text-[14px]">
+        <div class="flex justify-between gap-3"><span class="text-muted">Importe</span><span id="expense-popup-amount" class="font-semibold"></span></div>
+        <div class="flex justify-between gap-3"><span class="text-muted">Fecha prevista</span><span id="expense-popup-date"></span></div>
+      </div>
+      <p id="expense-popup-error" class="mt-3 hidden rounded-2xl border border-danger/25 bg-danger/10 px-4 py-3 text-[13px] text-danger"></p>
+      <button type="submit" class="mt-5 w-full rounded-2xl bg-white px-4 py-3.5 text-[14px] font-semibold text-bg">Marcar pagado</button>
+    </form>
+  </dialog>
 </AppLayout>
+
+<script>
+  import { actions } from 'astro:actions';
+
+  // dots
+  const slides = document.getElementById('home-slides');
+  const dots = Array.from(document.querySelectorAll<HTMLElement>('[data-dot]'));
+  function syncDots() {
+    if (!slides) return;
+    const i = Math.round(slides.scrollLeft / Math.max(slides.clientWidth, 1));
+    dots.forEach((d, idx) => {
+      d.className = idx === i ? 'h-1.5 w-5 rounded-full bg-white/70' : 'h-1.5 w-1.5 rounded-full bg-white/20';
+    });
+  }
+  slides?.addEventListener('scroll', () => requestAnimationFrame(syncDots), { passive: true });
+
+  // savings popup
+  const sDialog = document.getElementById('savings-popup') as HTMLDialogElement | null;
+  const sForm = document.getElementById('savings-popup-form') as HTMLFormElement | null;
+  const sError = document.getElementById('savings-popup-error') as HTMLElement | null;
+  document.querySelectorAll<HTMLElement>('[data-open-savings]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      (document.getElementById('savings-project-id') as HTMLInputElement).value = btn.dataset.projectId || '';
+      (document.getElementById('savings-popup-title') as HTMLElement).textContent = btn.dataset.projectName || 'Ahorro';
+      (document.getElementById('savings-amount') as HTMLInputElement).value = btn.dataset.defaultAmount || '';
+      (document.getElementById('savings-popup-hint') as HTMLElement).textContent = `Aportado este mes: ${btn.dataset.contributed || '0,00'} €. Importe por defecto: la cuota mensual.`;
+      sError?.classList.add('hidden');
+      sDialog?.showModal();
+    });
+  });
+  document.getElementById('savings-popup-close')?.addEventListener('click', () => sDialog?.close());
+  sForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    sError?.classList.add('hidden');
+    const { error } = await actions.savings.addContribution(new FormData(sForm));
+    if (error) {
+      if (sError) { sError.textContent = error.message || 'No se pudo guardar el aporte.'; sError.classList.remove('hidden'); }
+      return;
+    }
+    window.location.reload();
+  });
+
+  // expense popup
+  const eDialog = document.getElementById('expense-popup') as HTMLDialogElement | null;
+  const eForm = document.getElementById('expense-popup-form') as HTMLFormElement | null;
+  const eError = document.getElementById('expense-popup-error') as HTMLElement | null;
+  document.querySelectorAll<HTMLElement>('[data-open-expense]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      (document.getElementById('expense-entry-id') as HTMLInputElement).value = btn.dataset.entryId || '';
+      (document.getElementById('expense-popup-title') as HTMLElement).textContent = btn.dataset.name || 'Gasto';
+      (document.getElementById('expense-popup-cat') as HTMLElement).textContent = btn.dataset.category || 'Gasto';
+      (document.getElementById('expense-popup-amount') as HTMLElement).textContent = btn.dataset.amount || '';
+      (document.getElementById('expense-popup-date') as HTMLElement).textContent = btn.dataset.date || '';
+      eError?.classList.add('hidden');
+      eDialog?.showModal();
+    });
+  });
+  document.getElementById('expense-popup-close')?.addEventListener('click', () => eDialog?.close());
+  eForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    eError?.classList.add('hidden');
+    const { error } = await actions.expense.togglePaid(new FormData(eForm));
+    if (error) {
+      if (eError) { eError.textContent = error.message || 'No se pudo marcar el pago.'; eError.classList.remove('hidden'); }
+      return;
+    }
+    window.location.reload();
+  });
+
+  // close on backdrop click
+  [sDialog, eDialog].forEach((d) => d?.addEventListener('click', (ev) => { if (ev.target === d) d.close(); }));
+</script>

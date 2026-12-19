@@ -1,0 +1,162 @@
+---
+import AppLayout from '@/layouts/AppLayout.astro';
+import Avatar from '@/components/Avatar.astro';
+import Icon from '@/components/ui/Icon.astro';
+import {
+  firstName as getFirstName,
+  resolveAvatarUrl,
+  resolveDisplayName,
+} from '@/lib/auth';
+import { loadProfile } from '@/lib/profile';
+
+const claims = Astro.locals.claims;
+if (!claims) {
+  return Astro.redirect('/login?next=%2Fapp%2Fgestion');
+}
+
+const profile = await loadProfile(Astro.locals.supabase, claims);
+const name = resolveDisplayName(profile, claims);
+const firstName = getFirstName(name);
+const avatarUrl = resolveAvatarUrl(profile, claims);
+const email = profile?.email ?? claims.email ?? '';
+
+const passwordUpdated = Astro.url.searchParams.get('updated') === 'password';
+
+const quickLinks = [
+  { href: '/app/ingresos', label: 'Ingresos', icon: 'receive' },
+  { href: '/app/gastos', label: 'Gastos', icon: 'expense' },
+  { href: '/app/ahorros', label: 'Ahorros', icon: 'savings' },
+  { href: '/app/actividad', label: 'Actividad', icon: 'activity' },
+] as const;
+---
+
+<AppLayout title="Gestión">
+  <div class="px-safe pt-safe pb-8">
+    <header class="flex items-center justify-between gap-4">
+      <div class="min-w-0">
+        <p class="text-[13px] text-subtle">Gestión</p>
+        <h1 class="mt-1 truncate text-[26px] leading-tight font-semibold tracking-[-0.04em]">
+          Hola, {firstName}
+        </h1>
+      </div>
+
+      <div class="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          aria-label="Notificaciones"
+          class="grid size-11 place-items-center rounded-full text-muted transition-colors hover:bg-white/5 hover:text-text focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+        >
+          <Icon name="bell" class="size-5" />
+        </button>
+
+        <a
+          href="/app/perfil"
+          class="rounded-full focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+          aria-label="Ver perfil"
+        >
+          <Avatar name={name} src={avatarUrl} />
+        </a>
+      </div>
+    </header>
+
+    {
+      passwordUpdated && (
+        <div class="mt-5 flex items-start gap-3 rounded-2xl border border-success/25 bg-success/10 px-4 py-3 text-[13px] leading-snug text-success">
+          <Icon name="check" class="mt-0.5 size-4 shrink-0" />
+          Contraseña actualizada correctamente.
+        </div>
+      )
+    }
+
+    <section
+      class="mt-7 overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-surface-2 to-surface p-5 ring-1 ring-line"
+    >
+      <div class="flex items-center justify-between">
+        <span class="text-[13px] text-muted">Saldo disponible</span>
+        <span
+          class="rounded-full bg-white/[0.06] px-2.5 py-1 text-[10px] font-semibold tracking-[0.12em] text-subtle uppercase"
+        >
+          Demo
+        </span>
+      </div>
+
+      <p class="mt-3 text-[38px] leading-none font-semibold tracking-[-0.045em]">0,00 €</p>
+
+      <div class="mt-6 flex items-center justify-between">
+        <span class="flex items-center gap-2 text-[12px] text-subtle">
+          <span class="size-1.5 rounded-full bg-success"></span>
+          Sesión protegida
+        </span>
+        <Icon name="card" class="size-5 text-subtle" />
+      </div>
+    </section>
+
+    <section class="mt-6 grid grid-cols-4 gap-2">
+      {
+        quickLinks.map((link) => (
+          <a
+            href={link.href}
+            class="group flex flex-col items-center gap-2 rounded-2xl py-2 text-center transition-colors"
+          >
+            <span class="grid size-14 place-items-center rounded-2xl bg-surface-2 text-muted ring-1 ring-line transition-colors group-hover:bg-surface-3 group-hover:text-text">
+              <Icon name={link.icon} class="size-[22px]" />
+            </span>
+            <span class="text-[11px] font-medium text-muted">{link.label}</span>
+          </a>
+        ))
+      }
+    </section>
+
+    <section class="mt-8">
+      <div class="flex items-center justify-between">
+        <h2 class="text-[15px] font-semibold tracking-[-0.01em]">Tu cuenta</h2>
+        <a
+          href="/app/perfil"
+          class="rounded-full text-[13px] font-medium text-muted transition-colors hover:text-text"
+        >
+          Ver todo
+        </a>
+      </div>
+
+      <div class="mt-3 overflow-hidden rounded-3xl bg-surface ring-1 ring-line">
+        <div class="flex items-center gap-3 px-4 py-4">
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted">
+            <Icon name="mail" class="size-5" />
+          </span>
+          <div class="min-w-0 flex-1">
+            <p class="text-[12px] text-subtle">Email</p>
+            <p class="truncate text-[14px] font-medium">{email}</p>
+          </div>
+        </div>
+
+        <div class="mx-4 h-px bg-line"></div>
+
+        <a href="/reset-password" id="seguridad" class="flex items-center gap-3 px-4 py-4 transition-colors hover:bg-white/[0.03]">
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted">
+            <Icon name="lock" class="size-5" />
+          </span>
+          <div class="min-w-0 flex-1">
+            <p class="text-[12px] text-subtle">Contraseña</p>
+            <p class="text-[14px] font-medium">Cambiar contraseña</p>
+          </div>
+          <Icon name="chevronRight" class="size-4 shrink-0 text-subtle" />
+        </a>
+
+        <div class="mx-4 h-px bg-line"></div>
+
+        <div class="flex items-center gap-3 px-4 py-4">
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted">
+            <Icon name="shield" class="size-5" />
+          </span>
+          <div class="min-w-0 flex-1">
+            <p class="text-[12px] text-subtle">Seguridad</p>
+            <p class="text-[14px] font-medium">Sesión activa en este dispositivo</p>
+          </div>
+          <span class="size-2 shrink-0 rounded-full bg-success"></span>
+        </div>
+      </div>
+    </section>
+
+    <p class="mt-6 text-center text-[11px] text-subtle">rel8 · v0.1.0</p>
+  </div>
+</AppLayout>

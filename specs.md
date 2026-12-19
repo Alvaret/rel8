@@ -1,6 +1,6 @@
 # Especificación de Rel8
 
-> Última actualización: 16 de mayo de 2026
+> Última actualización: 19 de diciembre de 2026
 
 ## Estado actual
 
@@ -8,11 +8,11 @@ Rel8 es un centro de finanzas personales mobile first, en español, para control
 
 Ya están implementadas la landing pública, el registro y login con email/contraseña, Google OAuth, la recuperación y cambio de contraseña, el cierre de sesión, el dashboard privado, la pantalla de actividad (aún vacía), el perfil, legal, 404 y la página offline. La sesión se gestiona en cookies SSR verificadas en middleware con `getClaims()`, y la app es una PWA instalable desplegada en Vercel.
 
-El modelo financiero empieza a existir: `supabase/migrations/0002_income.sql` define `income_sources` e `income_entries` con RLS, pero aún está pendiente de aplicar en Supabase. F-018 (ingresos puntuales y periódicos con hijos) ya está implementada en código —migración, actions, utilidades, componentes y rutas bajo `/app/ingresos`— y pendiente de aplicar su migración en Supabase.
+El modelo financiero existe en código: `0002_income.sql`, `0003_expenses.sql` y `0004_savings.sql` definen ingresos, gastos y ahorro con RLS, con actions y rutas bajo `/app/ingresos`, `/app/gastos` y `/app/ahorros`; las migraciones siguen pendientes de aplicar en Supabase. La landing `/` ya muestra el «Resumen del mes» (F-001).
 
-F-019 (Gastos) queda definida como propuesta con patrón plantilla+ocurrencias análogo a ingresos (categoría padre cerrada Planificados/Financiaciones y subcategorías globales propias). Las tablas de gastos, proyectos de ahorro y aportes extra siguen sin crearse. La landing `/` ya muestra el «Resumen del mes» (F-001); el dashboard `/app` todavía muestra una tarjeta de saldo demo y debe sustituirla por el resumen (F-008, en progreso).
+El usuario ha confirmado un cambio de navegación y home que **está pendiente de implementar**: la barra inferior pasa a solo Inicio / Gestión / Perfil; `/app` será la nueva home «Inicio» con tres slides deslizables (Resumen / Ahorros / Gastos) y selector de mes `YYYY-MM`; el dashboard actual de `/app` se mueve a `/app/gestion` como «Gestión», con accesos a Ingresos, Gastos, Ahorros, Actividad y Perfil. Las rutas CRUD existentes se mantienen.
 
-Pendiente: aplicar la migración de ingresos en Supabase, implementar F-019 (gastos) con su migración RLS, implementar F-020/F-021 (ahorros, ya especificadas y listas para implementación conjunta) con su migración RLS, e implementar el resumen derivado cerrando las decisiones de dominio abiertas al final de este documento.
+Pendiente: implementar F-008 (nuevo Inicio), F-023 (Gestión), F-024 (slide Ahorros), F-025 (slide Gastos) y F-026 (barra inferior), y ajustar F-022 para alimentar el slide Resumen; además, aplicar las migraciones en Supabase y cerrar las decisiones de dominio abiertas al final de este documento.
 
 ## Principios
 
@@ -26,6 +26,9 @@ Pendiente: aplicar la migración de ingresos en Supabase, implementar F-019 (gas
 - Toda tabla nueva se crea con RLS activado desde la primera migración y policies que comparan `user_id` con `(select auth.uid())`.
 - El resumen es derivado: se calcula a partir de los registros de ingresos, gastos y ahorro; no se almacena como dato de entrada ni se edita manualmente.
 - UI en español, dark, minimalista, mobile first, `max-w-[440px]` y estética Revolut, con safe areas respetadas.
+- La navegación inferior consta solo de Inicio (`/app`), Gestión (`/app/gestion`) y Perfil (`/app/perfil`); Ingresos, Gastos, Ahorros y Actividad se alcanzan desde Gestión, no desde la barra.
+- La home `/app` es mobile first con scroll-snap horizontal: tres slides (Resumen / Ahorros / Gastos) que comparten un único mes seleccionable en `YYYY-MM`, con defecto el mes actual.
+- Los resúmenes del Inicio son derivados de registros del usuario (aportes y ocurrencias con su `period`), nunca saldos bancarios ni estados nuevos no registrados.
 - `pnpm check` y `pnpm build` deben pasar antes de entregar cualquier feature.
 - `.env` nunca se versiona.
 
@@ -117,14 +120,15 @@ Pendiente: aplicar la migración de ingresos en Supabase, implementar F-019 (gas
 #### F-009 · Actividad
 - **Estado:** implementada (placeholder)
 - **Usuario:** usuario autenticado
-- **Descripción:** pantalla de estado vacío preparada para mostrar el listado de ingresos y gastos del usuario; no muestra movimientos bancarios.
-- **Rutas / archivos:** `/app/actividad`, `src/pages/app/actividad.astro`
+- **Descripción:** pantalla de estado vacío preparada para mostrar el listado de ingresos y gastos del usuario; no muestra movimientos bancarios. Se mantiene como está: ya no aparece en la barra inferior y solo se enlaza desde Gestión (`/app/gestion`, F-023).
+- **Rutas / archivos:** `/app/actividad`, `src/pages/app/actividad.astro`, `src/components/BottomNav.astro` (sin enlace a Actividad, F-026)
 - **Criterios de aceptación:**
   - [x] Sin sesión redirige a `/login?next=%2Fapp%2Factividad`.
-  - [x] Estado vacío claro con CTA a `/app`.
+  - [x] Estado vacío claro con CTA «Volver al inicio» a `/app`.
   - [ ] El texto del estado vacío habla de «ingresos y gastos» y no de «movimientos» ni de actividad bancaria.
   - [ ] Sustituir el estado vacío por el listado real de ingresos y gastos cuando existan F-018 y F-019.
-- **Notas:** la sustitución completa se especifica en F-016.
+  - [ ] La ruta `/app/actividad` no figura en la barra inferior; el único acceso desde la navegación principal es el enlace «Actividad» en `/app/gestion`.
+- **Notas:** la sustitución completa se especifica en F-016. La ruta CRUD `/app/actividad` se conserva sin cambios funcionales.
 
 #### F-010 · Perfil
 - **Estado:** implementada
@@ -134,7 +138,7 @@ Pendiente: aplicar la migración de ingresos en Supabase, implementar F-019 (gas
 - **Criterios de aceptación:**
   - [x] Sin sesión redirige a `/login?next=%2Fapp%2Fperfil`.
   - [x] Cae a claims si `profiles` no tiene fila.
-  - [x] Ancla `#seguridad` funciona desde el dashboard.
+  - [x] Ancla `#seguridad` funciona desde Gestión (`/app/gestion`), que sustituye al antiguo dashboard como origen del enlace.
   - [x] Botón de cerrar sesión usa `POST /api/auth/logout`.
 
 #### F-011 · PWA instalable y offline
@@ -198,7 +202,7 @@ Pendiente: aplicar la migración de ingresos en Supabase, implementar F-019 (gas
 - **Estado:** implementada
 - **Usuario:** usuario autenticado
 - **Descripción:** apartado `/app/ingresos` para crear ingresos **puntuales** y **periódicos**. Cada ingreso periódico genera todos sus hijos/ocurrencias hasta una fecha fin obligatoria. Cada hijo tiene fecha prevista, importe y estado **recibido / pendiente**, que se puede marcar y desmarcar. Los ingresos se pueden editar, incluido el importe con efecto «desde un mes concreto».
-- **Rutas / archivos:** `/app/ingresos` (`index.astro`, `nuevo.astro`, `[id].astro`, `[id]/editar.astro`), `supabase/migrations/0002_income.sql`, `src/actions/income.ts` y `src/actions/index.ts` (`income.create`, `income.updateSource`, `income.toggleReceived`, `income.updateEntryAmount`), `src/lib/income.ts`, `src/lib/supabase/types.ts`, `src/lib/client/income.ts`, `src/components/income/` (`PeriodPicker.astro`, `RadioChips.astro`, `SourceCard.astro`, `EntryCard.astro`), `src/components/BottomNav.astro`, `src/components/ui/Input.astro`.
+- **Rutas / archivos:** `/app/ingresos` (`index.astro`, `nuevo.astro`, `[id].astro`, `[id]/editar.astro`), `supabase/migrations/0002_income.sql`, `src/actions/income.ts` y `src/actions/index.ts` (`income.create`, `income.updateSource`, `income.toggleReceived`, `income.updateEntryAmount`), `src/lib/income.ts`, `src/lib/supabase/types.ts`, `src/lib/client/income.ts`, `src/components/income/` (`PeriodPicker.astro`, `RadioChips.astro`, `SourceCard.astro`, `EntryCard.astro`), `src/components/BottomNav.astro` (sin enlace a Ingresos; se accede desde Gestión, F-026), `src/components/ui/Input.astro`.
 
 **Modelo de datos**
 
@@ -241,7 +245,7 @@ Pendiente: aplicar la migración de ingresos en Supabase, implementar F-019 (gas
 
 **UI**
 
-- `/app/ingresos` (privada, en `BottomNav` con icono `receive`):
+- `/app/ingresos` (privada, enlazada desde `/app/gestion` —F-023— y no desde la barra inferior —F-026—; icono `receive` en el acceso de Gestión):
   - Cards de ingresos recurrentes con nombre, importe, «Próximo ingreso: <fecha>» y «Hasta <mes/año>».
   - Card contenedora **Ingresos puntuales** con todos los ingresos no periódicos, su fecha prevista y estado.
 - `/app/ingresos/[id]`:
@@ -263,41 +267,60 @@ Pendiente: aplicar la migración de ingresos en Supabase, implementar F-019 (gas
 - [x] RLS por `user_id`, importes en céntimos y periodos `YYYY-MM`.
 - [x] `pnpm check` y `pnpm build` en verde.
 
-- **Dependencias:** F-013, F-014, F-016, F-022, F-008.
-- **Notas:** Decisiones ya resueltas con el usuario: fin obligatorio (editable después); todos los hijos generados al crear y al ampliar el fin; se puede desmarcar; importe por hijo editable desde la plantilla; ingresos puntuales con fecha prevista y estado recibido/pendiente. Requiere ejecutar `supabase/migrations/0002_income.sql` en el SQL Editor de Supabase antes de usar la feature. `pnpm check` y `pnpm build` en verde; rutas privadas verificadas con 302 a `/login?next=...`.
+- **Dependencias:** F-013, F-014, F-016, F-022, F-008, F-023.
+- **Notas:** Decisiones ya resueltas con el usuario: fin obligatorio (editable después); todos los hijos generados al crear y al ampliar el fin; se puede desmarcar; importe por hijo editable desde la plantilla; ingresos puntuales con fecha prevista y estado recibido/pendiente. Tras el cambio de navegación, Ingresos sale de la barra inferior y se enlaza desde Gestión (F-023/F-026); las rutas CRUD no cambian. Requiere ejecutar `supabase/migrations/0002_income.sql` en el SQL Editor de Supabase antes de usar la feature. `pnpm check` y `pnpm build` en verde; rutas privadas verificadas con 302 a `/login?next=...`.
 
 ### En progreso
 
-#### F-008 · Dashboard privado
-- **Estado:** en progreso
+#### F-008 · Inicio (home con resumen mensual deslizable)
+- **Estado:** en progreso (contenido nuevo pendiente; la ruta `/app` ya existe)
 - **Usuario:** usuario autenticado
-- **Descripción:** saludo personalizado, tarjeta central con el resumen de ingresos, gastos y ahorro del mes, accesos rápidos y sección de cuenta/seguridad. Sustituye la tarjeta de saldo demo del enfoque anterior.
-- **Rutas / archivos:** `/app`, `src/pages/app/index.astro`, `src/layouts/AppLayout.astro`
+- **Descripción:** nueva home que se ve al entrar, en `/app`. Muestra tres slides deslizables por swipe (scroll-snap, mobile first): **Resumen** (F-022), **Ahorros** (F-024) y **Gastos** (F-025). Un selector de mes compartido por los tres slides permite elegir el periodo en formato `YYYY-MM`, con defecto el mes actual. Sustituye al antiguo dashboard, que se traslada a `/app/gestion` (F-023).
+- **Rutas / archivos previstos:** `/app`, `src/pages/app/index.astro` (reemplazo del dashboard actual), `src/layouts/AppLayout.astro`, componentes nuevos bajo `src/components/home/` (contenedor de slides, selector de mes), `src/components/BottomNav.astro` (ver F-026).
 - **Criterios de aceptación:**
   - [x] Sin sesión redirige a `/login?next=%2Fapp`.
-  - [x] Muestra nombre derivado de `profiles` o claims.
-  - [x] Avatar con imagen de perfil/Google o iniciales.
-  - [x] Usa `px-safe pt-safe pb-8`.
-  - [ ] La tarjeta central se titula «Resumen del mes» y muestra ingresos, gastos y ahorro con importes en EUR.
-  - [ ] No aparece el texto «Saldo disponible» ni el importe fijo `0,00 €`.
-  - [ ] No aparece iconografía de tarjeta bancaria ni el distintivo `Demo` aplicado a un saldo.
-  - [ ] Al no haber registros, el resumen muestra `0,00 €` en cada concepto con etiqueta de «sin datos» en lugar de presentarlo como saldo.
-- **Notas:** depende de F-022 para los importes reales; mientras tanto los valores son de ejemplo y deben ir marcados como tal.
+  - [ ] `/app` muestra los tres slides en orden Resumen / Ahorros / Gastos y se puede navegar entre ellos con swipe horizontal mediante scroll-snap.
+  - [ ] Un selector de mes compartido fija el `period` (formato `YYYY-MM`) usado por los tres slides; por defecto selecciona el mes actual y al cambiarlo se recalculan los tres slides sin recargar la página.
+  - [ ] El slide Resumen muestra los totales del mes seleccionado (ingresos, gastos y ahorro), un gráfico simple en SVG sin librería (barras o donut) y un desglose, alimentados por F-022.
+  - [ ] Los importes del Inicio son datos derivados de registros del usuario y no se presentan como saldo bancario: no aparecen «Saldo disponible», el fondo fijo `0,00 €` como saldo ni iconografía de tarjeta bancaria.
+  - [ ] Sin registros en el mes, cada total muestra `0,00 €` con etiqueta «sin datos» y los slides muestran estados vacíos en español.
+  - [ ] La home usa `px-safe pt-safe` y respeta la safe area inferior por encima de la barra de navegación.
+  - [ ] `pnpm check` y `pnpm build` en verde.
+- **Dependencias:** F-022 (totales del slide Resumen), F-023 (antigua home reubicada), F-024 y F-025 (slides), F-026 (barra inferior).
+- **Notas:** F-008 conserva el ID del antiguo dashboard, pero su contenido cambia por completo: el saludo/avatar/accesos rápidos/seguridad pasan a F-023. No se introduce ninguna tabla nueva; todo se deriva de las tablas de F-018, F-019, F-020 y F-021. Los importes reales dependen de que las migraciones estén aplicadas en Supabase.
+
+#### F-023 · Gestión (antigua home)
+- **Estado:** en progreso (contenido implementado hoy en `/app`; pendiente de trasladar a `/app/gestion` y reenlazar)
+- **Usuario:** usuario autenticado
+- **Descripción:** pantalla `/app/gestion`, denominada «Gestión», que conserva el contenido del dashboard actual (saludo personalizado, avatar, accesos rápidos y sección de cuenta/seguridad) y actúa como hub de las rutas CRUD: desde ella se enlaza a Ingresos, Gastos, Ahorros, Actividad y Perfil. Es el destino del antiguo dashboard cuando `/app` pasa a ser el Inicio de F-008.
+- **Rutas / archivos previstos:** `/app/gestion`, `src/pages/app/gestion.astro` (mover/duplicar el contenido actual de `src/pages/app/index.astro`), `src/layouts/AppLayout.astro`, `src/components/BottomNav.astro` (ver F-026).
+- **Criterios de aceptación:**
+  - [x] El contenido (saludo con nombre derivado de `profiles` o claims, avatar con imagen de perfil/Google o iniciales, sección de cuenta/seguridad y aviso de contraseña actualizada) ya está implementado en el dashboard actual.
+  - [x] El aviso «Contraseña actualizada correctamente.» se muestra cuando llega `?updated=password` (F-006).
+  - [ ] Existe la ruta privada `/app/gestion` con el contenido anterior del dashboard; sin sesión redirige a `/login?next=%2Fapp%2Fgestion`.
+  - [ ] Muestra accesos explícitos a `/app/ingresos`, `/app/gastos`, `/app/ahorros`, `/app/actividad` y `/app/perfil` (y `/app/perfil#seguridad` cuando aplique).
+  - [ ] Los enlaces «Ayuda» a `/legal` y el pie de versión se conservan.
+  - [ ] Usa `px-safe pt-safe pb-8` y deja espacio para la barra inferior (F-026), donde «Gestión» aparece activa en esta ruta.
+  - [ ] Las rutas CRUD destino siguen siendo `/app/ingresos*`, `/app/gastos*`, `/app/ahorros*` y `/app/actividad`, sin cambios de ruta.
+  - [ ] `pnpm check` y `pnpm build` en verde.
+- **Dependencias:** F-008 (libera `/app`), F-026 (barra inferior), F-013, F-010
+- **Notas:** no se crean tablas ni acciones nuevas: es un cambio de ruta y de enlaces. El contenido ya existente se reutiliza; conviene eliminar la tarjeta de saldo demo heredada si aún queda al trasladarlo, en coherencia con F-008. El enlace a `#seguridad` que antes partía del dashboard ahora parte de Gestión (F-010).
 
 ### Propuestas
 
 #### F-016 · Registro de ingresos y gastos
 - **Estado:** propuesta
 - **Usuario:** usuario autenticado
-- **Descripción:** convertir `/app/actividad` en el listado de ingresos y gastos registrados por el usuario, con formularios de alta y edición y filtro por mes (`YYYY-MM`). Sustituye el concepto de «movimientos bancarios» por operaciones introducidas por el propio usuario.
+- **Descripción:** convertir `/app/actividad` en el listado de ingresos y gastos registrados por el usuario, con formularios de alta y edición y filtro por mes (`YYYY-MM`). Sustituye el concepto de «movimientos bancarios» por operaciones introducidas por el propio usuario. La ruta se mantiene y se enlaza desde Gestión (`/app/gestion`, F-023), no desde la barra inferior (F-026).
 - **Criterios de aceptación:**
   - [ ] La pantalla lista ingresos y gastos ordenados por fecha descendente, con descripción, categoría cuando exista e importe en EUR.
   - [ ] Existe una acción para crear un ingreso y otra para crear un gasto, con validación en español de descripción, importe positivo en céntimos y mes `YYYY-MM`.
   - [ ] El usuario solo ve y modifica registros con su `user_id` (RLS).
   - [ ] Hay estados vacío, de carga y de error en español, sin referencias a cuentas bancarias.
   - [ ] La ruta permanece bajo `/app` y comprueba `Astro.locals.claims`.
-  - [ ] Tras crear, editar o borrar un registro, el listado y el resumen (F-022) reflejan el cambio.
-- **Dependencias:** F-009, F-013, F-014, F-018, F-019, F-022
+  - [ ] Actividad no aparece en la barra inferior; se accede desde el enlace «Actividad» de `/app/gestion`.
+  - [ ] Tras crear, editar o borrar un registro, el listado y el resumen (F-022) reflejan el cambio, incluido el slide Resumen del Inicio (F-008).
+- **Dependencias:** F-009, F-013, F-014, F-018, F-019, F-022, F-023
 - **Notas:** F-018 y F-019 definen el modelo de cada tipo de registro; esta feature define la experiencia de registro y consulta. No se importan movimientos de bancos.
 
 #### F-017 · Edición de perfil
@@ -315,7 +338,7 @@ Pendiente: aplicar la migración de ingresos en Supabase, implementar F-019 (gas
 - **Estado:** propuesta
 - **Usuario:** usuario autenticado
 - **Descripción:** apartado `/app/gastos` para registrar gastos **puntuales** y **periódicos** (recurrentes) con el mismo patrón plantilla+ocurrencias que ingresos (F-018). Cada plantilla define el gasto y genera ocurrencias («hijos»); cada ocurrencia tiene fecha prevista, importe y estado de pago (pagada/pendiente) con fecha de pago. Categorías de dos niveles: categoría padre cerrada (`Planificados`, `Financiaciones`) y subcategoría global del usuario, reutilizable en ambas categorías padre.
-- **Rutas / archivos previstos:** `/app/gastos` (`index.astro`, `nuevo.astro`, `[id].astro`, `[id]/editar.astro`), `supabase/migrations/0003_expenses.sql` (`expense_subcategories`, `expense_sources`, `expense_entries` + RLS/policies/índices/trigger `updated_at`), `src/actions/expense.ts` y registro en `src/actions/index.ts` (`expense.create`, `expense.updateSource`, `expense.togglePaid`, `expense.updateEntryAmount`, `expense.deleteSource`), `src/lib/expense.ts`, `src/lib/supabase/types.ts` (tipos de filas), `src/lib/client/expense.ts`, `src/components/expense/` (`SourceCard.astro`, `EntryCard.astro`, reutilizando `PeriodPicker`/patrones de `src/components/income/` cuando aplique), `src/components/BottomNav.astro` (añadir «Gastos»).
+- **Rutas / archivos previstos:** `/app/gastos` (`index.astro`, `nuevo.astro`, `[id].astro`, `[id]/editar.astro`), `supabase/migrations/0003_expenses.sql` (`expense_subcategories`, `expense_sources`, `expense_entries` + RLS/policies/índices/trigger `updated_at`), `src/actions/expense.ts` y registro en `src/actions/index.ts` (`expense.create`, `expense.updateSource`, `expense.togglePaid`, `expense.updateEntryAmount`, `expense.deleteSource`), `src/lib/expense.ts`, `src/lib/supabase/types.ts` (tipos de filas), `src/lib/client/expense.ts`, `src/components/expense/` (`SourceCard.astro`, `EntryCard.astro`, reutilizando `PeriodPicker`/patrones de `src/components/income/` cuando aplique), `src/components/BottomNav.astro` (sin enlace a Gastos; se accede desde Gestión, F-026).
 
 **Modelo de datos**
 
@@ -362,11 +385,11 @@ Pendiente: aplicar la migración de ingresos en Supabase, implementar F-019 (gas
 - Edición de plantilla: se pueden cambiar nombre, categoría padre, subcategoría, fechas/meses/periodos e importe. Si cambia el importe, se aplica a ocurrencias futuras pendientes desde un periodo elegido («desde cuándo»), sin modificar ocurrencias ya pagadas. Si se amplía `end_period`, se generan solo las ocurrencias nuevas que faltan (sin duplicar). Si cambia el calendario, se recalculan solo las ocurrencias pendientes; las pagadas se conservan.
 - Subcategorías: selector con búsqueda sobre subcategorías propias del usuario (globales, válidas para ambas categorías padre). Si no existe, se puede seleccionar el texto escrito y se crea en el momento de guardar el gasto (no antes). Se normaliza el nombre para evitar duplicados (`unique(user_id, normalized_name)` o equivalente).
 - Borrado: no se permite borrar una plantilla que tenga ocurrencias pagadas (error claro en español). Si no tiene pagadas, se borra la plantilla y sus ocurrencias pendientes en cascada.
-- Actividad (`/app/actividad`) y dashboard (`/app`) no forman parte de esta entrega, salvo ajustes mínimos para no romper navegación/enlaces existentes.
+- Actividad (`/app/actividad`) y el Inicio (`/app`) no forman parte de esta entrega, salvo ajustes mínimos para no romper navegación/enlaces existentes. Gastos se enlaza desde Gestión (`/app/gestion`, F-023), no desde la barra inferior (F-026).
 
 **UI**
 
-- `/app/gastos` (privada, añadida al `BottomNav` con icono adecuado, p. ej. `send`/gasto): listado de plantillas como cards.
+- `/app/gastos` (privada, enlazada desde `/app/gestion` —F-023— y no desde la barra inferior —F-026—; icono adecuado, p. ej. `send`/gasto): listado de plantillas como cards.
   - Cada card muestra nombre, categoría padre/subcategoría, importe y **«Próximo pago: <fecha>»** = próxima ocurrencia no pagada por `expected_date`; si no hay, **«Sin pagos pendientes»**.
   - Las cards de categoría **Financiaciones** muestran además, en texto secundario más pequeño, **«Lo que queda por pagar: <importe>»** = suma de `amount_cents` de ocurrencias no pagadas de esa plantilla (todas, incluidas vencidas).
   - Filtros/listado útil y mobile first (al menos por mes y por categoría padre; estado vacío y de error en español).
@@ -389,17 +412,17 @@ Pendiente: aplicar la migración de ingresos en Supabase, implementar F-019 (gas
   - [ ] No se puede borrar una plantilla con ocurrencias pagadas; si no tiene pagadas, borrar la plantilla elimina también sus ocurrencias pendientes en cascada.
   - [ ] `/app/gastos` muestra una card por plantilla con «Próximo pago» (o «Sin pagos pendientes»); las plantillas de Financiaciones muestran además «Lo que queda por pagar» (suma de ocurrencias no pagadas, en texto secundario más pequeño).
   - [ ] El listado incluye filtros útiles mobile first (al menos por mes y categoría padre) y estados vacío/error en español.
-  - [ ] Existen `/app/gastos`, `/app/gastos/nuevo`, `/app/gastos/[id]` y `/app/gastos/[id]/editar`; «Gastos» aparece en el `BottomNav`.
+  - [ ] Existen `/app/gastos`, `/app/gastos/nuevo`, `/app/gastos/[id]` y `/app/gastos/[id]/editar`; «Gastos» se enlaza desde `/app/gestion` y no aparece en el `BottomNav`.
   - [ ] `/app/actividad` y `/app` no se rompen (sin cambios funcionales requeridos en esta entrega, salvo enlaces/navegación necesarios).
   - [ ] Mensajes de validación/error en español; `pnpm check` y `pnpm build` en verde.
-- **Dependencias:** F-013, F-014, F-018 (patrón de referencia), F-022
+- **Dependencias:** F-013, F-014, F-018 (patrón de referencia), F-022, F-023
 - **Notas:** `Financiaciones` es solo una categoría padre con el mismo formulario que `Planificados` (sin campos de préstamo/cuota/interés); la diferencia es el indicador «Lo que queda por pagar» en listado/detalle. La subcategoría es una entidad propia (`expense_subcategories`) y no un enum cerrado. Requiere ejecutar la migración `0003_expenses.sql` en Supabase antes de usar la feature. Decisiones de usuario ya confirmadas y recogidas aquí: una sola feature, nombre «Gastos», patrón plantilla+ocurrencias, pago con `paid_at`, propagación a futuras pendientes, borrado bloqueado si hay pagadas, subcategoría global creada al guardar.
 
 #### F-020 · Proyectos de ahorro
 - **Estado:** propuesta
 - **Usuario:** usuario autenticado
 - **Descripción:** apartado `/app/ahorros` para crear y seguir proyectos de ahorro. Se implementa junto con F-021 (entrega conjunta). Cada proyecto define un objetivo y una cantidad inicial ya ahorrada; el progreso se calcula sumando la cantidad inicial y los aportes registrados (F-021), sin introducir saldo bancario. La cuota mensual es solo una referencia de planificación y no genera aportes automáticos.
-- **Rutas / archivos previstos:** `/app/ahorros` (`index.astro`, `nuevo.astro`, `[id].astro`, `[id]/editar.astro`), `supabase/migrations/0004_savings.sql` (`savings_projects`, `savings_contributions` + RLS/policies/índices/trigger `updated_at`), `src/actions/savings.ts` y registro en `src/actions/index.ts`, `src/lib/savings.ts`, `src/lib/supabase/types.ts` (tipos de filas), `src/lib/client/savings.ts`, `src/components/savings/` (`ProjectCard.astro`, `ContributionCard.astro`/formulario de aporte según convenga), `src/components/BottomNav.astro` (añadir «Ahorros»).
+- **Rutas / archivos previstos:** `/app/ahorros` (`index.astro`, `nuevo.astro`, `[id].astro`, `[id]/editar.astro`), `supabase/migrations/0004_savings.sql` (`savings_projects`, `savings_contributions` + RLS/policies/índices/trigger `updated_at`), `src/actions/savings.ts` y registro en `src/actions/index.ts`, `src/lib/savings.ts`, `src/lib/supabase/types.ts` (tipos de filas), `src/lib/client/savings.ts`, `src/components/savings/` (`ProjectCard.astro`, `ContributionCard.astro`/formulario de aporte según convenga), `src/components/BottomNav.astro` (sin enlace a Ahorros; se accede desde Gestión, F-026).
 
 **Modelo de datos (`savings_projects`)**
 
@@ -428,10 +451,10 @@ Pendiente: aplicar la migración de ingresos en Supabase, implementar F-019 (gas
   - [ ] La interfaz permite archivar/desarchivar proyecto (actualiza `archived_at`) sin borrar sus datos ni sus aportes.
   - [ ] El borrado de un proyecto pide confirmación y elimina el proyecto y sus aportes en cascada.
   - [ ] El progreso mostrado usa `initial_amount_cents + sum(aportes)` y nunca presenta los importes como saldo bancario; importes en EUR con formato español y dos decimales.
-  - [ ] La ruta `/app/ahorros` y sus subrutas están bajo `/app`, comprueban `Astro.locals.claims` y añaden «Ahorros» al `BottomNav`.
+  - [ ] La ruta `/app/ahorros` y sus subrutas están bajo `/app`, comprueban `Astro.locals.claims` y se enlazan desde `/app/gestion` (F-023), sin aparecer en el `BottomNav` (F-026).
   - [ ] `pnpm check` y `pnpm build` en verde.
-- **Dependencias:** F-013, F-014, F-021, F-022
-- **Notas:** entrega conjunta con F-021 (mismo apartado `/app/ahorros` y misma migración). La cuota mensual es referencia de planificación; no se contabiliza hasta que exista un aporte en F-021. Los datos quedan listos para el resumen F-022. `/app/actividad` y `/app` no se modifican en esta entrega, salvo enlaces/navegación necesarios.
+- **Dependencias:** F-013, F-014, F-021, F-022, F-023
+- **Notas:** entrega conjunta con F-021 (mismo apartado `/app/ahorros` y misma migración). La cuota mensual es referencia de planificación; no se contabiliza hasta que exista un aporte en F-021. Los datos quedan listos para el resumen F-022 y para el slide Ahorros del Inicio (F-024). `/app/actividad` y `/app` no se modifican en esta entrega, salvo enlaces/navegación necesarios.
 
 #### F-021 · Aportes de ahorro
 - **Estado:** propuesta
@@ -461,37 +484,98 @@ Pendiente: aplicar la migración de ingresos en Supabase, implementar F-019 (gas
   - [ ] No existen aportes automáticos por cuota mensual; solo se registran aportes manuales.
   - [ ] Mensajes de validación/error en español; `pnpm check` y `pnpm build` en verde.
 - **Dependencias:** F-013, F-014, F-020, F-022
-- **Notas:** entrega conjunta con F-020. «Gastos extra de ahorro» = aportes adicionales registrados en esta feature (decisión resuelta en coherencia con el modelo). Los datos (`amount_cents`, `period`, `user_id`) quedan listos para que F-022 agregue el ahorro del mes sin cambiar el modelo. No se modifica `/app/actividad` ni el dashboard en esta entrega.
+- **Notas:** entrega conjunta con F-020. «Gastos extra de ahorro» = aportes adicionales registrados en esta feature (decisión resuelta en coherencia con el modelo). Los datos (`amount_cents`, `period`, `user_id`) quedan listos para que F-022 agregue el ahorro del mes y para que F-024 calcule «Ahorrado este mes» y el estado «Cumplido», sin cambiar el modelo ni añadir un estado «confirmado». No se añaden tablas nuevas: el aporte registrado cuenta desde que se guarda. No se modifica `/app/actividad` ni el dashboard en esta entrega. La acción existente `savings.addContribution` es la que reutiliza el popup del slide Ahorros (F-024).
 
 #### F-022 · Resumen
 - **Estado:** propuesta
 - **Usuario:** usuario autenticado
-- **Descripción:** agregación derivada que muestra ingresos, gastos y ahorro del mes, el acumulado y una proyección a fin de mes. Es la fuente de las tarjetas «Resumen del mes» de F-001 y F-008.
+- **Descripción:** agregación derivada que muestra ingresos, gastos y ahorro del mes, el acumulado y una proyección a fin de mes. Es la fuente de las tarjetas «Resumen del mes» de F-001 y del slide **Resumen** del nuevo Inicio (F-008), incluido su gráfico simple y desglose.
+- **Rutas / archivos previstos:** lógica compartida en `src/lib/summary.ts` (o equivalente) consumida por `src/pages/app/index.astro` (F-008); sin tabla propia.
 - **Criterios de aceptación:**
-  - [ ] Muestra, para el mes `YYYY-MM` seleccionado, total de ingresos, total de gastos y total de ahorro, cada uno en EUR con formato español.
+  - [ ] Muestra, para el mes `YYYY-MM` seleccionado por F-008, total de ingresos, total de gastos y total de ahorro, cada uno en EUR con formato español.
   - [ ] Muestra el acumulado de esos tres conceptos hasta el mes seleccionado, calculado desde los registros.
   - [ ] La proyección a fin de mes se calcula con la regla que se acuerde en Decisiones pendientes y se etiqueta explícitamente como «proyección».
   - [ ] El ahorro del mes es la suma de aportes de F-021 (`savings_contributions.amount_cents` por `period`); la cuota mensual de F-020 no cuenta hasta que exista un aporte registrado, y `initial_amount_cents` no se imputa como ahorro del mes salvo que se modelen decisiones futuras explícitas.
   - [ ] Si no hay registros, cada total se muestra como `0,00 €` sin presentarlo como saldo bancario.
   - [ ] El resumen no se almacena como tabla de datos: se calcula en servidor desde las tablas de F-018, F-019 y F-021, respetando RLS por `user_id`.
   - [ ] Todas las cifras son coherentes con el listado de F-016 para el mismo mes.
-- **Dependencias:** F-018, F-019, F-020, F-021
-- **Notas:** la fórmula concreta de proyección y la moneda siguen siendo decisiones abiertas; no se introduce ningún concepto de saldo disponible. Los modelos de F-020/F-021 deben exponer datos suficientes (`period`, importes en céntimos, `user_id`) para el agregado sin migraciones adicionales.
+  - [ ] Expone los totales del mes en una forma reutilizable por el slide Resumen de F-008 (gráfico SVG sin librería —barras o donut— y desglose) sin duplicar la lógica de agregación.
+  - [ ] Al cambiar el selector de mes de F-008, los totales, el gráfico y el desglose se recalculan para el nuevo `period`.
+- **Dependencias:** F-018, F-019, F-020, F-021, F-008, F-016
+- **Notas:** la fórmula concreta de proyección y la moneda siguen siendo decisiones abiertas; no se introduce ningún concepto de saldo disponible. Los modelos de F-020/F-021 exponen datos suficientes (`period`, importes en céntimos, `user_id`) para el agregado sin migraciones adicionales. F-022 no posee UI propia: se consume desde F-008 y F-001.
+
+#### F-024 · Slide Ahorros del Inicio
+- **Estado:** propuesta
+- **Usuario:** usuario autenticado
+- **Descripción:** segundo slide del Inicio (F-008). Arriba muestra «Ahorrado este mes» = suma de aportes registrados en el mes seleccionado (`savings_contributions.amount_cents` filtrando `period` = mes elegido, `YYYY-MM`). Abajo muestra una card por cada proyecto de ahorro **activo** con `monthly_contribution_cents > 0`, con su cuota mensual y lo aportado en ese mes. Al tocar una card se abre un popup para registrar/confirmar el aporte usando la acción existente `savings.addContribution`, con importe por defecto = cuota mensual y fecha por defecto = hoy. Si en ese mes se ha aportado >= la cuota mensual, la card muestra el estado «Cumplido».
+- **Rutas / archivos previstos:** `src/pages/app/index.astro` (slide 2), `src/components/home/SavingsSlide.astro`, `src/components/savings/ContributionPopup.astro` (nuevo, reutiliza lógica de `src/components/savings/`), `src/actions/savings.ts` (`savings.addContribution`, existente), `src/lib/savings.ts` (`periodFromDate`), `supabase/migrations/0004_savings.sql` (sin cambios).
+- **Criterios de aceptación:**
+  - [ ] «Ahorrado este mes» muestra la suma de `savings_contributions.amount_cents` cuyo `period` es el mes seleccionado por F-008, en EUR con formato español; sin aportes muestra `0,00 €` con etiqueta «sin datos».
+  - [ ] Se lista una card por proyecto con `archived_at IS NULL` y `monthly_contribution_cents > 0`, mostrando nombre, cuota mensual y aportado en el mes seleccionado.
+  - [ ] El importe «aportado en el mes» de cada card es la suma de aportes de ese proyecto con `period` = mes seleccionado; la cuota mensual sola no cuenta como aporte.
+  - [ ] Si el aportado en el mes es >= `monthly_contribution_cents`, la card muestra el badge/estado «Cumplido»; si es menor, no lo muestra.
+  - [ ] Al tocar una card se abre un popup con importe inicial = `monthly_contribution_cents` del proyecto y fecha inicial = hoy (`YYYY-MM-DD`), ambos editables, y una acción «Registrar aporte» que llama a `savings.addContribution`.
+  - [ ] Tras registrar el aporte, el popup se cierra, «Ahorrado este mes», la card y el slide Resumen (F-022) reflejan el nuevo valor sin recargar manualmente.
+  - [ ] No se introduce un estado «confirmado» ni tabla nueva: el aporte registrado cuenta desde que se guarda (coherente con F-021).
+  - [ ] El popup valida importe > 0 y fecha válida con mensajes en español, y muestra errores sin stack traces.
+  - [ ] `pnpm check` y `pnpm build` en verde.
+- **Dependencias:** F-008, F-020, F-021, F-022
+- **Notas:** no se modifica el modelo de datos ni la migración `0004_savings.sql`. «Cumplido» es un estado derivado de la comparación aportado/cuota para el mes, no un campo en BD. La gestión completa de proyectos y aportes sigue en `/app/ahorros` (F-020/F-021), enlazada desde Gestión (F-023).
+
+#### F-025 · Slide Gastos del Inicio
+- **Estado:** propuesta
+- **Usuario:** usuario autenticado
+- **Descripción:** tercer slide del Inicio (F-008). Arriba muestra «Pendiente por pagar» = suma de las ocurrencias de gasto no pagadas (`expense_entries.paid_at IS NULL`) del mes seleccionado. Abajo muestra cards de esas ocurrencias pendientes del mes; al tocar una card se abre un popup con el detalle y un botón «Marcar pagado» que usa `paid_at` mediante la acción existente `expense.togglePaid`.
+- **Rutas / archivos previstos:** `src/pages/app/index.astro` (slide 3), `src/components/home/ExpensesSlide.astro`, `src/components/expense/ExpensePaymentPopup.astro` (nuevo, reutiliza `src/components/expense/ExpenseEntryCard.astro`), `src/actions/expense.ts` (`expense.togglePaid`, existente), `supabase/migrations/0003_expenses.sql` (sin cambios).
+- **Criterios de aceptación:**
+  - [ ] «Pendiente por pagar» muestra la suma de `expense_entries.amount_cents` con `period` = mes seleccionado por F-008 y `paid_at IS NULL`, en EUR con formato español; sin pendientes muestra `0,00 €` con etiqueta «sin datos».
+  - [ ] Se listan solo las ocurrencias pendientes cuyo `period` es el mes seleccionado, con nombre del gasto (plantilla), fecha prevista e importe.
+  - [ ] Al tocar una card se abre un popup con el detalle de la ocurrencia (nombre, categoría/subcategoría cuando exista, fecha prevista e importe) y el botón «Marcar pagado».
+  - [ ] «Marcar pagado» llama a `expense.togglePaid` y fija `paid_at` a la fecha/hora actual; la acción es idempotente y se puede desmarcar desde `/app/gastos/[id]`.
+  - [ ] Tras marcar pagada, el popup se cierra, la ocurrencia desaparece del listado pendiente, «Pendiente por pagar» se recalcula y el slide Resumen (F-022) refleja el cambio sin recargar manualmente.
+  - [ ] No se introduce tabla ni campo nuevo: se reutiliza `paid_at` de `expense_entries` (F-019).
+  - [ ] Mensajes de validación/error en español y sin stack traces; `pnpm check` y `pnpm build` en verde.
+- **Dependencias:** F-008, F-019, F-022
+- **Notas:** no se modifica la migración `0003_expenses.sql` ni la acción `expense.togglePaid`. La edición completa de gastos y ocurrencias sigue en `/app/gastos` (F-019), enlazada desde Gestión (F-023). No se muestra actividad bancaria.
+
+#### F-026 · Barra inferior: Inicio / Gestión / Perfil
+- **Estado:** propuesta
+- **Usuario:** usuario autenticado
+- **Descripción:** reducir la navegación inferior de las zonas privadas a tres entradas: **Inicio** (`/app`), **Gestión** (`/app/gestion`) y **Perfil** (`/app/perfil`). Se retiran Ingresos, Gastos, Ahorros y Actividad de la barra; esas secciones se alcanzan desde Gestión (F-023). Las rutas CRUD existentes no se eliminan ni se renombran.
+- **Rutas / archivos previstos:** `src/components/BottomNav.astro` (lista `items` reducida a 3), `src/layouts/AppLayout.astro`, rutas `/app`, `/app/gestion`, `/app/perfil` que consumen la barra.
+- **Criterios de aceptación:**
+  - [ ] La barra inferior muestra exactamente tres entradas, en orden Inicio / Gestión / Perfil, con sus iconos correspondientes.
+  - [ ] No aparecen las entradas Ingresos, Gastos, Ahorros ni Movs./Actividad en la barra inferior de ninguna ruta bajo `/app`.
+  - [ ] «Inicio» enlaza a `/app` y se marca activo solo en `/app`; «Gestión» enlaza a `/app/gestion` y se marca activa en `/app/gestion` y sus subrutas enlazadas; «Perfil» enlaza a `/app/perfil`.
+  - [ ] Al entrar en `/app` se ve la home de F-008; desde la barra se puede ir a Gestión y desde Gestión a Ingresos, Gastos, Ahorros, Actividad y Perfil.
+  - [ ] Las rutas `/app/ingresos*`, `/app/gastos*`, `/app/ahorros*` y `/app/actividad` siguen existiendo y son alcanzables por enlace directo y desde Gestión.
+  - [ ] La barra mantiene el estilo Revolut, safe area inferior y `aria-current="page"` en la entrada activa.
+  - [ ] `pnpm check` y `pnpm build` en verde.
+- **Dependencias:** F-008, F-023, F-010
+- **Notas:** cambio exclusivo de navegación: no añade tablas, acciones ni rutas CRUD nuevas. Coordina las notas de F-018, F-019, F-020, F-009 y F-016, que dejan de anunciar esas secciones en la barra.
 
 ## Fuera de alcance
 
-- No es un banco: no gestionamos cuentas, tarjetas ni saldos reales.
+- No es un banco: no gestionamos cuentas, tarjetas ni saldos reales; ningún importe del Inicio es un saldo bancario.
 - Importación o sincronización de movimientos bancarios o de otras entidades financieras.
 - Almacenar contraseñas o tokens en el cliente.
 - Panel de administración.
 - Textos legales definitivos (actualmente borrador en `/legal`).
+- Añadir un estado «confirmado» a los aportes de ahorro: el aporte registrado cuenta desde que se guarda (F-021/F-024).
+- Aportes automáticos generados por la cuota mensual de un proyecto de ahorro.
+- Tablas nuevas para el Inicio o el resumen: todo se deriva de ingresos, gastos y ahorro ya modelados.
+- Eliminar o renombrar las rutas CRUD existentes (`/app/ingresos*`, `/app/gastos*`, `/app/ahorros*`, `/app/actividad`); el cambio de navegación solo reubica sus accesos.
 
 ## Decisiones pendientes
 
 - **(Resuelto, modelo F-020/F-021)** «Gastos extra de ahorro» = aportes adicionales a un proyecto de ahorro, además de su cuota mensual (F-021). La cuota mensual es solo referencia de planificación y no genera aportes automáticos; los aportes se registran manualmente.
 - **(Resuelto, modelo F-020/F-021)** Ahorro de un proyecto = `initial_amount_cents + sum(aportes)`; progreso = ahorro/objetivo limitado a 0-100 %. `initial_amount_cents` cuenta para el progreso del proyecto, pero no se imputa automáticamente al ahorro mensual de F-022 (que suma aportes por periodo).
+- **(Resuelto 19-12-2026, «ok defaults»)** Barra inferior = solo Inicio / Gestión / Perfil; Ingresos, Gastos, Ahorros y Actividad salen de la barra y se enlazan desde Gestión (F-026/F-023).
+- **(Resuelto 19-12-2026, «ok defaults»)** `/app` = nueva home «Inicio» con tres slides (Resumen / Ahorros / Gastos) por swipe con scroll-snap y selector de mes `YYYY-MM` por defecto el actual (F-008); el dashboard anterior pasa a `/app/gestion` (F-023).
+- **(Resuelto 19-12-2026, «ok defaults»)** Slide Ahorros: «Ahorrado este mes» = suma de aportes del mes por `savings_contributions.period`; sin estado «confirmado» nuevo; «Cumplido» cuando lo aportado en el mes >= cuota mensual; popup con importe por defecto = cuota y fecha = hoy usando `savings.addContribution` (F-024).
+- **(Resuelto 19-12-2026, «ok defaults»)** Slide Gastos: «Pendiente por pagar» = suma de ocurrencias no pagadas (`paid_at IS NULL`) del mes; popup con detalle y «Marcar pagado» mediante `expense.togglePaid` (F-025).
 - **(Resuelto en F-019, pendiente de validar en implementación)** «Gastos» = cualquier gasto puntual o periódico del mes, modelado como plantilla+ocurrencias con categoría padre cerrada (`Planificados`/`Financiaciones`) y subcategoría global del usuario. Confirmar antes de implementar la UI si se mantiene esta taxonomía.
-- **(Provisional, aceptado por defecto)** «Resumen» = mensual + acumulado con proyección a fin de mes (F-022). Confirmar antes de implementar la agregación.
+- **(Provisional, aceptado por defecto)** «Resumen» = mensual + acumulado con proyección a fin de mes (F-022), consumido por el slide Resumen de F-008. Confirmar antes de implementar la agregación.
 - ¿Qué categorías tendrán ingresos y gastos? Opciones: lista cerrada en código; categorías editables por usuario; ninguna categoría en el MVP.
 - ¿Se admite más de una moneda? Opciones: solo EUR fijo; EUR con opción de cambiar la moneda de visualización sin conversión; multimoneda con tipo de cambio.
 - ¿Cómo se define el período de imputación? Opciones: mes natural `YYYY-MM`; mes natural con día de corte configurable; período personalizado por el usuario.
