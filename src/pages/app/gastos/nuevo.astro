@@ -1,0 +1,187 @@
+---
+import AppLayout from '@/layouts/AppLayout.astro';
+import Button from '@/components/ui/Button.astro';
+import FormMessage from '@/components/ui/FormMessage.astro';
+import Icon from '@/components/ui/Icon.astro';
+import Input from '@/components/ui/Input.astro';
+import PeriodPicker from '@/components/income/PeriodPicker.astro';
+import RadioChips from '@/components/income/RadioChips.astro';
+import type { ExpenseSubcategory } from '@/lib/supabase/types';
+
+const claims = Astro.locals.claims;
+if (!claims) {
+  return Astro.redirect('/login?next=%2Fapp%2Fgastos%2Fnuevo');
+}
+
+const { data: subcategories } = await Astro.locals.supabase
+  .from('expense_subcategories')
+  .select('id, name')
+  .eq('user_id', claims.sub)
+  .order('name', { ascending: true });
+
+const subs = (subcategories ?? []) as Pick<ExpenseSubcategory, 'id' | 'name'>[];
+
+const now = new Date();
+const currentPeriod = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+const nextYearPeriod = `${now.getUTCFullYear() + 1}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+const today = now.toISOString().slice(0, 10);
+
+const months = Array.from({ length: 12 }, (_, index) => {
+  const month = new Intl.DateTimeFormat('es-ES', { month: 'short', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(2020, index, 1)),
+  );
+  return { value: String(index + 1), label: month.replace('.', '') };
+});
+---
+
+<AppLayout title="Nuevo gasto">
+  <div class="px-safe pt-safe pb-8">
+    <header class="flex h-12 items-center gap-3">
+      <a
+        href="/app/gastos"
+        aria-label="Volver a gastos"
+        class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted ring-1 ring-line transition-colors hover:text-text"
+      >
+        <Icon name="chevronLeft" class="size-5" />
+      </a>
+      <h1 class="text-[22px] font-semibold tracking-[-0.03em]">Nuevo gasto</h1>
+    </header>
+
+    <form id="expense-create-form" data-expense-form class="mt-6 flex flex-col gap-5">
+      <Input
+        label="Nombre del gasto"
+        name="name"
+        placeholder="Alquiler, Netflix, cuota coche…"
+        autocomplete="off"
+        required
+        minlength={1}
+        maxlength={80}
+      />
+
+      <RadioChips
+        name="category"
+        label="Categoría"
+        value="planned"
+        options={[
+          { value: 'planned', label: 'Planificado' },
+          { value: 'financing', label: 'Financiación' },
+        ]}
+      />
+
+      <div>
+        <label for="subcategoryName" class="mb-2 block text-[13px] font-medium text-muted">Subcategoría</label>
+        <input
+          id="subcategoryName"
+          name="subcategoryName"
+          list="subcategory-options"
+          placeholder="Escribe o elige una subcategoría"
+          autocomplete="off"
+          required
+          maxlength={60}
+          class="w-full rounded-2xl border border-line bg-surface px-4 py-3.5 text-[15px] text-text outline-none transition-colors placeholder:text-subtle focus:border-accent/50"
+        />
+        <datalist id="subcategory-options">
+          {subs.map((sub) => <option value={sub.name} />)}
+        </datalist>
+        <p class="mt-2 text-[12px] leading-relaxed text-subtle">
+          Si no existe, se creará al guardar este gasto.
+        </p>
+      </div>
+
+      <Input
+        label="Importe"
+        name="amount"
+        placeholder="45,99"
+        inputmode="decimal"
+        hint="Escribe solo euros, por ejemplo 45,99."
+        required
+      />
+
+      <RadioChips
+        name="type"
+        label="Tipo de gasto"
+        value="recurring"
+        options={[
+          { value: 'one_time', label: 'Puntual' },
+          { value: 'recurring', label: 'Periódico' },
+        ]}
+      />
+
+      <div data-one-time-fields class="hidden">
+        <Input
+          label="Fecha prevista"
+          name="expectedDate"
+          type="date"
+          value={today}
+          hint="El mes del gasto se ajusta automáticamente a esta fecha."
+          required
+        />
+      </div>
+
+      <div data-recurring-fields class="flex flex-col gap-5">
+        <RadioChips
+          name="recurrence"
+          label="Periodicidad"
+          value="monthly"
+          options={[
+            { value: 'monthly', label: 'Cada mes' },
+            { value: 'selected_months', label: 'Meses elegidos' },
+          ]}
+        />
+
+        <PeriodPicker label="Desde" name="startPeriod" value={currentPeriod} />
+        <PeriodPicker label="Hasta" name="endPeriod" value={nextYearPeriod} />
+
+        <fieldset data-selected-months-field class="hidden">
+          <legend class="mb-2 text-[13px] font-medium text-muted">Meses en los que se paga</legend>
+          <div class="grid grid-cols-6 gap-2">
+            {
+              months.map((month) => (
+                <label class="cursor-pointer">
+                  <input type="checkbox" value={month.value} data-month-check class="peer sr-only" />
+                  <span class="block rounded-xl bg-surface-2 py-2 text-center text-[12px] font-semibold text-muted ring-1 ring-line transition-colors peer-checked:bg-white peer-checked:text-bg peer-focus-visible:ring-2 peer-focus-visible:ring-accent/60">
+                    {month.label}
+                  </span>
+                </label>
+              ))
+            }
+          </div>
+          <input type="hidden" name="selectedMonths" data-selected-months value="" />
+        </fieldset>
+      </div>
+
+      <FormMessage id="expense-create-message" />
+
+      <Button type="submit" class="mt-1">Guardar gasto</Button>
+    </form>
+  </div>
+</AppLayout>
+
+<script>
+  import { actions } from 'astro:actions';
+  import { hideFormMessage, readableError, setSubmitting, showFormMessage } from '@/lib/client/forms';
+  import { setupExpenseFields } from '@/lib/client/expense';
+
+  setupExpenseFields();
+
+  const form = document.querySelector<HTMLFormElement>('#expense-create-form');
+  const message = document.querySelector<HTMLElement>('#expense-create-message');
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+
+    hideFormMessage(message);
+    setSubmitting(form, true);
+
+    const { data, error } = await actions.expense.create(new FormData(form));
+
+    if (error) {
+      showFormMessage(message, readableError(error));
+      setSubmitting(form, false);
+      return;
+    }
+
+    window.location.assign(data?.sourceId ? `/app/gastos/${data.sourceId}` : '/app/gastos');
+  });
+</script>

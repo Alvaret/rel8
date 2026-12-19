@@ -1,0 +1,125 @@
+---
+import AppLayout from '@/layouts/AppLayout.astro';
+import Button from '@/components/ui/Button.astro';
+import FormMessage from '@/components/ui/FormMessage.astro';
+import Icon from '@/components/ui/Icon.astro';
+import ExpenseEntryCard from '@/components/expense/ExpenseEntryCard.astro';
+import { formatEur, formatExpectedDate, formatPeriod, nextPendingExpenseEntry, pendingAmountCents } from '@/lib/expense';
+import type { ExpenseEntry, ExpenseSource, ExpenseSubcategory } from '@/lib/supabase/types';
+
+const claims = Astro.locals.claims;
+if (!claims) {
+  return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);
+}
+
+const id = Astro.params.id ?? '';
+if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+  return Astro.redirect('/app/gastos');
+}
+
+const [sourceResult, entriesResult] = await Promise.all([
+  Astro.locals.supabase
+    .from('expense_sources')
+    .select('*')
+    .eq('id', id)
+    .eq('user_id', claims.sub)
+    .maybeSingle(),
+  Astro.locals.supabase
+    .from('expense_entries')
+    .select('*')
+    .eq('source_id', id)
+    .eq('user_id', claims.sub)
+    .order('expected_date', { ascending: true }),
+]);
+
+if (!sourceResult.data) {
+  return Astro.redirect('/app/gastos');
+}
+
+const source = sourceResult.data as ExpenseSource;
+const { data: subcategoryRow } = await Astro.locals.supabase
+  .from('expense_subcategories')
+  .select('id, name')
+  .eq('id', source.subcategory_id)
+  .eq('user_id', claims.sub)
+  .maybeSingle();
+const subcategory = (subcategoryRow ?? undefined) as Pick<ExpenseSubcategory, 'id' | 'name'> | undefined;
+
+const entries = ((entriesResult.data ?? []) as ExpenseEntry[]).sort((left, right) =>
+  left.expected_date.localeCompare(right.expected_date),
+);
+const next = nextPendingExpenseEntry(entries);
+const pending = pendingAmountCents(entries);
+const paidCount = entries.filter((entry) => entry.paid_at).length;
+const loadError = Boolean(entriesResult.error);
+const isFinancing = source.category === 'financing';
+---
+
+<AppLayout title={source.name}>
+  <div class="px-safe pt-safe pb-8">
+    <header class="flex h-12 items-center justify-between gap-3">
+      <a
+        href="/app/gastos"
+        aria-label="Volver a gastos"
+        class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted ring-1 ring-line transition-colors hover:text-text"
+      >
+        <Icon name="chevronLeft" class="size-5" />
+      </a>
+      <Button href={`/app/gastos/${source.id}/editar`} variant="secondary" size="md" class="w-auto">
+        Editar
+      </Button>
+    </header>
+
+    <section class="mt-4 rounded-3xl bg-surface p-5 ring-1 ring-line">
+      <span class:list={['grid size-11 place-items-center rounded-xl', isFinancing ? 'bg-amber-400/10 text-amber-300' : 'bg-rose-400/10 text-rose-300']}>
+        <Icon name="expense" class="size-5" />
+      </span>
+
+      <p class="mt-4 text-[12px] font-semibold tracking-[0.06em] text-subtle uppercase">
+        {isFinancing ? 'Financiación' : 'Planificado'}{subcategory ? ` · ${subcategory.name}` : ''}
+      </p>
+      <h1 class="mt-1 text-[24px] font-semibold tracking-[-0.03em]">{source.name}</h1>
+      <p class="mt-1 text-[20px] font-semibold tracking-[-0.02em]">{formatEur(source.amount_cents)}</p>
+
+      <div class="mt-5 space-y-2 border-t border-line pt-4 text-[13px]">
+        <p><span class="text-muted">Tipo:</span> {source.type === 'recurring' ? (source.recurrence === 'monthly' ? 'Cada mes' : 'Meses elegidos') : 'Puntual'}</p>
+        <p><span class="text-muted">Desde:</span> {formatPeriod(source.start_period)}</p>
+        <p><span class="text-muted">Hasta:</span> {formatPeriod(source.end_period)}</p>
+        <p><span class="text-muted">Próximo pago:</span> {next ? formatExpectedDate(next.expected_date) : 'Sin pagos pendientes'}</p>
+        {isFinancing && <p><span class="text-muted">Queda por pagar:</span> {formatEur(pending)}</p>}
+      </div>
+    </section>
+
+    <section class="mt-8">
+      <div class="flex items-baseline justify-between gap-3">
+        <h2 class="text-[13px] font-semibold tracking-[0.08em] text-subtle uppercase">Pagos previstos</h2>
+        <p class="text-[12px] text-subtle">{paidCount} de {entries.length} pagados</p>
+      </div>
+
+      <FormMessage id="expense-detail-message" class="mt-3" />
+
+      {loadError && (
+        <p role="alert" class="mt-3 rounded-2xl border border-danger/25 bg-danger/10 px-4 py-3 text-[13px] text-danger">
+          No pudimos cargar los pagos. Inténtalo de nuevo más tarde.
+        </p>
+      )}
+
+      {
+        entries.length === 0 ? (
+          <p class="mt-3 rounded-3xl bg-surface p-5 text-center text-[13px] text-muted ring-1 ring-line">
+            Este gasto todavía no tiene fechas previstas.
+          </p>
+        ) : (
+          <div class="mt-3 flex flex-col gap-3">
+            {entries.map((entry) => <ExpenseEntryCard entry={entry} editableAmount />)}
+          </div>
+        )
+      }
+    </section>
+  </div>
+</AppLayout>
+
+<script>
+  import { setupExpenseEntryActions } from '@/lib/client/expense';
+  setupExpenseEntryActions('#expense-detail-message');
+</script>

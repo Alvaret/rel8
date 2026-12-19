@@ -1,6 +1,6 @@
 # Especificación de Rel8
 
-> Última actualización: 29 de noviembre de 2026
+> Última actualización: 16 de mayo de 2026
 
 ## Estado actual
 
@@ -8,11 +8,11 @@ Rel8 es un centro de finanzas personales mobile first, en español, para control
 
 Ya están implementadas la landing pública, el registro y login con email/contraseña, Google OAuth, la recuperación y cambio de contraseña, el cierre de sesión, el dashboard privado, la pantalla de actividad (aún vacía), el perfil, legal, 404 y la página offline. La sesión se gestiona en cookies SSR verificadas en middleware con `getClaims()`, y la app es una PWA instalable desplegada en Vercel.
 
-El modelo financiero empieza a existir: `supabase/migrations/0002_income.sql` define `income_sources` e `income_entries` con RLS, pero aún está pendiente de aplicar en Supabase; las tablas de gastos mensuales, proyectos de ahorro y aportes extra siguen sin crearse. La landing `/` ya muestra el «Resumen del mes» con ingresos, gastos y ahorro (F-001, implementada); el dashboard `/app` todavía muestra una tarjeta de saldo demo y debe sustituirla por el resumen (F-008, en progreso).
+El modelo financiero empieza a existir: `supabase/migrations/0002_income.sql` define `income_sources` e `income_entries` con RLS, pero aún está pendiente de aplicar en Supabase. F-018 (ingresos puntuales y periódicos con hijos) ya está implementada en código —migración, actions, utilidades, componentes y rutas bajo `/app/ingresos`— y pendiente de aplicar su migración en Supabase.
 
-Pendiente: aplicar la migración de ingresos en Supabase, crear con RLS las tablas de gastos mensuales, proyectos de ahorro y aportes extra; implementar el resumen derivado y cerrar las decisiones de dominio abiertas al final de este documento.
+F-019 (Gastos) queda definida como propuesta con patrón plantilla+ocurrencias análogo a ingresos (categoría padre cerrada Planificados/Financiaciones y subcategorías globales propias). Las tablas de gastos, proyectos de ahorro y aportes extra siguen sin crearse. La landing `/` ya muestra el «Resumen del mes» (F-001); el dashboard `/app` todavía muestra una tarjeta de saldo demo y debe sustituirla por el resumen (F-008, en progreso).
 
-F-018 (ingresos puntuales y periódicos con hijos) ya está implementada en código —migración, actions, utilidades, componentes y rutas bajo `/app/ingresos`— y pendiente de aplicar su migración en Supabase.
+Pendiente: aplicar la migración de ingresos en Supabase, implementar F-019 (gastos) con su migración RLS, implementar F-020/F-021 (ahorros, ya especificadas y listas para implementación conjunta) con su migración RLS, e implementar el resumen derivado cerrando las decisiones de dominio abiertas al final de este documento.
 
 ## Principios
 
@@ -311,46 +311,157 @@ F-018 (ingresos puntuales y periódicos con hijos) ya está implementada en cód
 - **Dependencias:** F-010, F-014
 - **Notas:** validar longitud y URL del avatar.
 
-#### F-019 · Gastos mensuales
+#### F-019 · Gastos
 - **Estado:** propuesta
 - **Usuario:** usuario autenticado
-- **Descripción:** modelo y operaciones para registrar cualquier gasto del mes, sea puntual o repetitivo, con importe, descripción, fecha, mes y categoría opcional. Alimentan el resumen mensual y acumulado (F-022).
+- **Descripción:** apartado `/app/gastos` para registrar gastos **puntuales** y **periódicos** (recurrentes) con el mismo patrón plantilla+ocurrencias que ingresos (F-018). Cada plantilla define el gasto y genera ocurrencias («hijos»); cada ocurrencia tiene fecha prevista, importe y estado de pago (pagada/pendiente) con fecha de pago. Categorías de dos niveles: categoría padre cerrada (`Planificados`, `Financiaciones`) y subcategoría global del usuario, reutilizable en ambas categorías padre.
+- **Rutas / archivos previstos:** `/app/gastos` (`index.astro`, `nuevo.astro`, `[id].astro`, `[id]/editar.astro`), `supabase/migrations/0003_expenses.sql` (`expense_subcategories`, `expense_sources`, `expense_entries` + RLS/policies/índices/trigger `updated_at`), `src/actions/expense.ts` y registro en `src/actions/index.ts` (`expense.create`, `expense.updateSource`, `expense.togglePaid`, `expense.updateEntryAmount`, `expense.deleteSource`), `src/lib/expense.ts`, `src/lib/supabase/types.ts` (tipos de filas), `src/lib/client/expense.ts`, `src/components/expense/` (`SourceCard.astro`, `EntryCard.astro`, reutilizando `PeriodPicker`/patrones de `src/components/income/` cuando aplique), `src/components/BottomNav.astro` (añadir «Gastos»).
+
+**Modelo de datos**
+
+`expense_subcategories` (subcategoría global, compartida por ambas categorías padre):
+| Campo | Regla |
+| --- | --- |
+| `id`, `user_id` | PK + RLS por `(select auth.uid()) = user_id` |
+| `name` | 1-60, nombre visible |
+| `normalized_name` | normalizado (p. ej. trim + minúsculas/colapso de espacios) para evitar duplicados por usuario |
+| `created_at` | timestamptz |
+
+`expense_sources` (plantilla):
+| Campo | Regla |
+| --- | --- |
+| `id`, `user_id` | PK + RLS por `(select auth.uid()) = user_id` |
+| `name` | 1-80 |
+| `category` | enum/campo cerrado: `planned` (`Planificados`) o `financing` (`Financiaciones`); solo cambia por código |
+| `subcategory_id` | FK nullable/controlada a `expense_subcategories.id` (misma `user_id`) |
+| `amount_cents` | entero > 0, céntimos EUR (importe base) |
+| `currency` | defecto `EUR` |
+| `type` | `one_time` / `recurring` |
+| `recurrence` | `monthly` / `selected_months` si recurrente; null si puntual |
+| `start_period` | `YYYY-MM` |
+| `end_period` | `YYYY-MM`, obligatorio en recurrentes; en puntual derivado de la fecha prevista |
+| `selected_months` | `smallint[]` 1-12 cuando aplica |
+| `created_at`, `updated_at` | timestamptz |
+
+`expense_entries` (ocurrencias/hijos):
+| Campo | Regla |
+| --- | --- |
+| `id`, `user_id`, `source_id` | PK + RLS + FK a `expense_sources` |
+| `amount_cents` | entero > 0, importe efectivo de la ocurrencia |
+| `uses_template_amount` | boolean; si `true`, hereda el importe de la plantilla |
+| `expected_date` | date, obligatoria (también en puntuales) |
+| `period` | `YYYY-MM` derivado de `expected_date` |
+| `paid_at` | timestamptz nullable; null = pendiente, valor = pagada |
+
+**Comportamiento**
+
+- Puntual: el usuario elige fecha concreta; el periodo se deriva de esa fecha. Se genera su ocurrencia con fecha prevista.
+- Recurrente: el usuario define recurrencia `monthly` o `selected_months`, periodo inicio y fin (`YYYY-MM`, fin obligatorio). Al crear se generan todas las ocurrencias desde inicio hasta fin (inclusive); en `selected_months` solo los meses elegidos.
+- Pago: cada ocurrencia se puede marcar como pagada y desmarcar; al marcar se guarda `paid_at` (fecha/hora de pago) y al desmarcar vuelve a `null`. Acción idempotente.
+- Importe por ocurrencia: se puede cambiar el importe de una ocurrencia concreta sin cambiar la plantilla (`uses_template_amount = false` en esa ocurrencia). No se permiten importes 0 ni negativos.
+- Edición de plantilla: se pueden cambiar nombre, categoría padre, subcategoría, fechas/meses/periodos e importe. Si cambia el importe, se aplica a ocurrencias futuras pendientes desde un periodo elegido («desde cuándo»), sin modificar ocurrencias ya pagadas. Si se amplía `end_period`, se generan solo las ocurrencias nuevas que faltan (sin duplicar). Si cambia el calendario, se recalculan solo las ocurrencias pendientes; las pagadas se conservan.
+- Subcategorías: selector con búsqueda sobre subcategorías propias del usuario (globales, válidas para ambas categorías padre). Si no existe, se puede seleccionar el texto escrito y se crea en el momento de guardar el gasto (no antes). Se normaliza el nombre para evitar duplicados (`unique(user_id, normalized_name)` o equivalente).
+- Borrado: no se permite borrar una plantilla que tenga ocurrencias pagadas (error claro en español). Si no tiene pagadas, se borra la plantilla y sus ocurrencias pendientes en cascada.
+- Actividad (`/app/actividad`) y dashboard (`/app`) no forman parte de esta entrega, salvo ajustes mínimos para no romper navegación/enlaces existentes.
+
+**UI**
+
+- `/app/gastos` (privada, añadida al `BottomNav` con icono adecuado, p. ej. `send`/gasto): listado de plantillas como cards.
+  - Cada card muestra nombre, categoría padre/subcategoría, importe y **«Próximo pago: <fecha>»** = próxima ocurrencia no pagada por `expected_date`; si no hay, **«Sin pagos pendientes»**.
+  - Las cards de categoría **Financiaciones** muestran además, en texto secundario más pequeño, **«Lo que queda por pagar: <importe>»** = suma de `amount_cents` de ocurrencias no pagadas de esa plantilla (todas, incluidas vencidas).
+  - Filtros/listado útil y mobile first (al menos por mes y por categoría padre; estado vacío y de error en español).
+- `/app/gastos/nuevo`: formulario para crear puntual/recurrente (nombre, categoría padre, subcategoría con búsqueda/alta al guardar, importe EUR, tipo, recurrencia, selector mes/año inicio-fin cuando aplica, meses seleccionados cuando aplica, fecha prevista cuando es puntual).
+- `/app/gastos/[id]`: detalle de la plantilla con botón Editar, resumen (incluido «lo que queda por pagar» cuando sea Financiación) y lista de todas las ocurrencias con fecha prevista, importe, estado pagada/pendiente y toggle de pago. Permite editar el importe de una ocurrencia concreta.
+- `/app/gastos/[id]/editar`: edición de plantilla + selector «Desde cuándo aplica el nuevo importe» cuando cambie el importe.
+- Todas las rutas privadas comprueban `Astro.locals.claims` (defensa en profundidad) y redirigen a login con `next` si no hay sesión.
+
 - **Criterios de aceptación:**
-  - [ ] Existe una tabla de gastos con `user_id` uuid, descripción, importe en céntimos como entero, fecha, período `YYYY-MM` y `created_at`.
-  - [ ] RLS activado con policies de selección, inserción, actualización y borrado solo para `(select auth.uid()) = user_id`.
-  - [ ] Se pueden registrar gastos puntuales sin necesidad de marcarlos como recurrentes.
-  - [ ] Un gasto con importe menor o igual que cero o período con formato distinto de `YYYY-MM` se rechaza.
-  - [ ] La interfaz permite crear, editar y eliminar gastos con mensajes de validación en español e importes en EUR.
-- **Dependencias:** F-013, F-014, F-016, F-022
-- **Notas:** supuesto provisional: «gastos mensuales» significa cualquier gasto del mes, no solo gastos recurrentes; pendiente de confirmación en Decisiones pendientes.
+  - [ ] Existen `expense_subcategories`, `expense_sources` y `expense_entries` con RLS activado desde la migración y policies de select/insert/update/delete restringidas a `(select auth.uid()) = user_id`.
+  - [ ] `amount_cents` es entero en céntimos, siempre > 0; moneda por defecto `EUR`; periodos en formato `YYYY-MM`; no se aceptan importes 0 ni negativos.
+  - [ ] `category` solo admite `Planificados` o `Financiaciones` (valor cerrado en BD/código); la subcategoría es global para el usuario y reutilizable en ambas categorías padre.
+  - [ ] La subcategoría se crea solo al guardar el gasto; el selector permite buscar y, si no existe, seleccionar el texto escrito para crearla al guardar; los nombres se normalizan para evitar duplicados por usuario.
+  - [ ] Al crear un gasto puntual se exige fecha prevista, se deriva su periodo y se crea su ocurrencia.
+  - [ ] Al crear un gasto recurrente (`monthly` o `selected_months`) se exige inicio y fin (`YYYY-MM`) y se generan todas las ocurrencias del rango (sin duplicados); al ampliar `end_period` solo se añaden las faltantes.
+  - [ ] Cada ocurrencia muestra/almacena fecha prevista, importe efectivo y estado pendiente/pagada; `paid_at` se guarda al marcar pagada y se limpia al desmarcar (idempotente).
+  - [ ] Se puede cambiar el importe de una ocurrencia concreta sin modificar la plantilla (`uses_template_amount = false` en esa ocurrencia).
+  - [ ] Al editar el importe de la plantilla se pregunta «¿desde cuándo?» y el cambio se propaga solo a ocurrencias futuras pendientes; las ocurrencias pagadas no se modifican.
+  - [ ] Si cambia el calendario de la plantilla, solo se recalculan ocurrencias pendientes; las pagadas se conservan.
+  - [ ] No se puede borrar una plantilla con ocurrencias pagadas; si no tiene pagadas, borrar la plantilla elimina también sus ocurrencias pendientes en cascada.
+  - [ ] `/app/gastos` muestra una card por plantilla con «Próximo pago» (o «Sin pagos pendientes»); las plantillas de Financiaciones muestran además «Lo que queda por pagar» (suma de ocurrencias no pagadas, en texto secundario más pequeño).
+  - [ ] El listado incluye filtros útiles mobile first (al menos por mes y categoría padre) y estados vacío/error en español.
+  - [ ] Existen `/app/gastos`, `/app/gastos/nuevo`, `/app/gastos/[id]` y `/app/gastos/[id]/editar`; «Gastos» aparece en el `BottomNav`.
+  - [ ] `/app/actividad` y `/app` no se rompen (sin cambios funcionales requeridos en esta entrega, salvo enlaces/navegación necesarios).
+  - [ ] Mensajes de validación/error en español; `pnpm check` y `pnpm build` en verde.
+- **Dependencias:** F-013, F-014, F-018 (patrón de referencia), F-022
+- **Notas:** `Financiaciones` es solo una categoría padre con el mismo formulario que `Planificados` (sin campos de préstamo/cuota/interés); la diferencia es el indicador «Lo que queda por pagar» en listado/detalle. La subcategoría es una entidad propia (`expense_subcategories`) y no un enum cerrado. Requiere ejecutar la migración `0003_expenses.sql` en Supabase antes de usar la feature. Decisiones de usuario ya confirmadas y recogidas aquí: una sola feature, nombre «Gastos», patrón plantilla+ocurrencias, pago con `paid_at`, propagación a futuras pendientes, borrado bloqueado si hay pagadas, subcategoría global creada al guardar.
 
 #### F-020 · Proyectos de ahorro
 - **Estado:** propuesta
 - **Usuario:** usuario autenticado
-- **Descripción:** crear y seguir proyectos de ahorro con nombre, objetivo, cuota mensual y fecha objetivo opcional. El progreso se calcula a partir de los aportes registrados en F-021, sin introducir un saldo bancario.
-- **Criterios de aceptación:**
-  - [ ] Existe una tabla de proyectos con `user_id` uuid, nombre, objetivo en céntimos como entero, cuota mensual en céntimos como entero, fecha objetivo opcional y `created_at`.
-  - [ ] RLS activado con policies de selección, inserción, actualización y borrado solo para `(select auth.uid()) = user_id`.
-  - [ ] La interfaz permite crear, editar y archivar proyectos con validación en español.
-  - [ ] Un proyecto con objetivo o cuota mensual menor o igual que cero se rechaza.
-  - [ ] Cada proyecto muestra objetivo, ahorrado y porcentaje de progreso calculado como `aportes acumulados / objetivo`, limitado al 100 %.
-  - [ ] Los importes se muestran en EUR con formato español y dos decimales.
-- **Dependencias:** F-013, F-014, F-021, F-022
-- **Notas:** la cuota mensual es una referencia para la planificación; no se contabiliza como ahorro hasta que se registra un aporte.
+- **Descripción:** apartado `/app/ahorros` para crear y seguir proyectos de ahorro. Se implementa junto con F-021 (entrega conjunta). Cada proyecto define un objetivo y una cantidad inicial ya ahorrada; el progreso se calcula sumando la cantidad inicial y los aportes registrados (F-021), sin introducir saldo bancario. La cuota mensual es solo una referencia de planificación y no genera aportes automáticos.
+- **Rutas / archivos previstos:** `/app/ahorros` (`index.astro`, `nuevo.astro`, `[id].astro`, `[id]/editar.astro`), `supabase/migrations/0004_savings.sql` (`savings_projects`, `savings_contributions` + RLS/policies/índices/trigger `updated_at`), `src/actions/savings.ts` y registro en `src/actions/index.ts`, `src/lib/savings.ts`, `src/lib/supabase/types.ts` (tipos de filas), `src/lib/client/savings.ts`, `src/components/savings/` (`ProjectCard.astro`, `ContributionCard.astro`/formulario de aporte según convenga), `src/components/BottomNav.astro` (añadir «Ahorros»).
 
-#### F-021 · Aportes extra de ahorro
+**Modelo de datos (`savings_projects`)**
+
+| Campo | Regla |
+| --- | --- |
+| `id`, `user_id` | PK + RLS por `(select auth.uid()) = user_id` |
+| `name` | texto, 1-80 |
+| `target_cents` | entero > 0, objetivo en céntimos EUR |
+| `initial_amount_cents` | entero >= 0, defecto `0` (cantidad inicial ya ahorrada) |
+| `monthly_contribution_cents` | entero >= 0, defecto `0` (cuota mensual de referencia; no se contabiliza hasta registrar aporte) |
+| `target_date` | date nullable (fecha objetivo opcional) |
+| `archived_at` | timestamptz nullable; no null = archivado (oculto de activos, sin borrar) |
+| `created_at`, `updated_at` | timestamptz |
+
+**Cálculo de progreso (derivado, no almacenado)**
+
+- `ahorrado = initial_amount_cents + sum(savings_contributions.amount_cents del proyecto)`.
+- `progreso = min(max(ahorrado / target_cents, 0), 1)` (mostrado como 0-100 %).
+- `falta = max(target_cents - ahorrado, 0)`; si `ahorrado >= target_cents`, la UI muestra «Objetivo conseguido».
+
+- **Criterios de aceptación:**
+  - [ ] Existe la tabla `savings_projects` con los campos del modelo anterior; RLS activado desde la migración y policies de select/insert/update/delete restringidas a `(select auth.uid()) = user_id`.
+  - [ ] `target_cents` es entero > 0; `initial_amount_cents` y `monthly_contribution_cents` son enteros >= 0; moneda EUR; `target_date` y `archived_at` son opcionales (nullables).
+  - [ ] `/app/ahorros` lista proyectos en cards mostrando nombre, ahorrado/objetivo en EUR, barra/progreso %, «Falta» o «Objetivo conseguido», y badge «Archivado» cuando aplique; incluye filtro de activos/archivados.
+  - [ ] Existen `/app/ahorros/nuevo` y `/app/ahorros/[id]/editar` para crear/editar proyecto con validación en español (nombre 1-80, objetivo > 0, cantidad inicial >= 0, cuota mensual >= 0, fecha objetivo válida o vacía).
+  - [ ] La interfaz permite archivar/desarchivar proyecto (actualiza `archived_at`) sin borrar sus datos ni sus aportes.
+  - [ ] El borrado de un proyecto pide confirmación y elimina el proyecto y sus aportes en cascada.
+  - [ ] El progreso mostrado usa `initial_amount_cents + sum(aportes)` y nunca presenta los importes como saldo bancario; importes en EUR con formato español y dos decimales.
+  - [ ] La ruta `/app/ahorros` y sus subrutas están bajo `/app`, comprueban `Astro.locals.claims` y añaden «Ahorros» al `BottomNav`.
+  - [ ] `pnpm check` y `pnpm build` en verde.
+- **Dependencias:** F-013, F-014, F-021, F-022
+- **Notas:** entrega conjunta con F-021 (mismo apartado `/app/ahorros` y misma migración). La cuota mensual es referencia de planificación; no se contabiliza hasta que exista un aporte en F-021. Los datos quedan listos para el resumen F-022. `/app/actividad` y `/app` no se modifican en esta entrega, salvo enlaces/navegación necesarios.
+
+#### F-021 · Aportes de ahorro
 - **Estado:** propuesta
 - **Usuario:** usuario autenticado
-- **Descripción:** registrar aportes adicionales a un proyecto de ahorro, además de su cuota mensual, y sumarlos al progreso del proyecto y al ahorro del resumen.
+- **Descripción:** registro manual de aportes a un proyecto de ahorro (F-020). Cada aporte suma al ahorro acumulado del proyecto y, por periodo, al ahorro del resumen (F-022). Los «gastos extra de ahorro» se modelan como aportes adicionales registrados aquí; la cuota mensual del proyecto no genera aportes automáticos.
+- **Rutas / archivos previstos:** `/app/ahorros/[id]` (bloque de alta + listado), `supabase/migrations/0004_savings.sql` (`savings_contributions`), `src/actions/savings.ts` (`savings.addContribution`, `savings.deleteContribution` y, opcionalmente, `savings.updateContribution`), `src/lib/savings.ts`, `src/components/savings/ContributionCard.astro` o equivalente.
+
+**Modelo de datos (`savings_contributions`)**
+
+| Campo | Regla |
+| --- | --- |
+| `id`, `user_id` | PK + RLS por `(select auth.uid()) = user_id` |
+| `project_id` | FK a `savings_projects.id` del mismo usuario; borrado del proyecto elimina aportes en cascada |
+| `amount_cents` | entero > 0, céntimos EUR |
+| `contribution_date` | date, fecha del aporte |
+| `period` | `YYYY-MM`, derivado de `contribution_date` |
+| `note` | text nullable, corta/opcional |
+| `created_at` | timestamptz |
+
 - **Criterios de aceptación:**
-  - [ ] Existe una tabla de aportes con `user_id` uuid, `project_id`, importe en céntimos como entero, fecha, período `YYYY-MM` y `created_at`.
-  - [ ] RLS activado con policies de selección, inserción, actualización y borrado solo para `(select auth.uid()) = user_id`.
-  - [ ] Un aporte solo puede asociarse a un proyecto propiedad del mismo usuario.
-  - [ ] Un aporte con importe menor o igual que cero se rechaza con mensaje en español.
-  - [ ] Crear, editar o borrar un aporte actualiza el progreso de F-020 y el ahorro de F-022 en la misma petición de datos.
-  - [ ] El listado de aportes de un proyecto se ordena por fecha descendente y muestra importes en EUR.
+  - [ ] Existe la tabla `savings_contributions` con los campos del modelo anterior; RLS activado desde la migración y policies de select/insert/update/delete restringidas a `(select auth.uid()) = user_id`.
+  - [ ] `project_id` referencia un proyecto del mismo `user_id`; no se puede crear un aporte para un proyecto ajeno (validación en servidor + RLS/FK coherente).
+  - [ ] `amount_cents` es entero > 0; `contribution_date` es obligatoria; `period` se calcula como `YYYY-MM` a partir de `contribution_date`; `note` es opcional (nullable) y se valida como texto corto.
+  - [ ] En `/app/ahorros/[id]` hay un bloque/formulario «Añadir aporte» con importe, fecha y nota opcional; al guardar, el aporte aparece en la lista y el progreso del proyecto se actualiza.
+  - [ ] El detalle `/app/ahorros/[id]` muestra resumen del proyecto (ahorrado/objetivo, progreso, falta u objetivo conseguido) y lista de aportes ordenada por `contribution_date` descendente (y desempate estable), con importes en EUR.
+  - [ ] El usuario puede eliminar un aporte (con confirmación) y, si se implementa edición, editarlo; tras crear/editar/borrar, el progreso de F-020 y los totales de ahorro consumibles por F-022 quedan coherentes en la siguiente lectura de datos.
+  - [ ] No existen aportes automáticos por cuota mensual; solo se registran aportes manuales.
+  - [ ] Mensajes de validación/error en español; `pnpm check` y `pnpm build` en verde.
 - **Dependencias:** F-013, F-014, F-020, F-022
-- **Notas:** supuesto provisional: «gastos extra de ahorro» significa aportes adicionales a un proyecto, no un gasto separado; pendiente de confirmación en Decisiones pendientes.
+- **Notas:** entrega conjunta con F-020. «Gastos extra de ahorro» = aportes adicionales registrados en esta feature (decisión resuelta en coherencia con el modelo). Los datos (`amount_cents`, `period`, `user_id`) quedan listos para que F-022 agregue el ahorro del mes sin cambiar el modelo. No se modifica `/app/actividad` ni el dashboard en esta entrega.
 
 #### F-022 · Resumen
 - **Estado:** propuesta
@@ -360,12 +471,12 @@ F-018 (ingresos puntuales y periódicos con hijos) ya está implementada en cód
   - [ ] Muestra, para el mes `YYYY-MM` seleccionado, total de ingresos, total de gastos y total de ahorro, cada uno en EUR con formato español.
   - [ ] Muestra el acumulado de esos tres conceptos hasta el mes seleccionado, calculado desde los registros.
   - [ ] La proyección a fin de mes se calcula con la regla que se acuerde en Decisiones pendientes y se etiqueta explícitamente como «proyección».
-  - [ ] El ahorro del mes es la suma de aportes de F-021; no incluye cuotas mensuales de F-020 que no tengan aporte registrado.
+  - [ ] El ahorro del mes es la suma de aportes de F-021 (`savings_contributions.amount_cents` por `period`); la cuota mensual de F-020 no cuenta hasta que exista un aporte registrado, y `initial_amount_cents` no se imputa como ahorro del mes salvo que se modelen decisiones futuras explícitas.
   - [ ] Si no hay registros, cada total se muestra como `0,00 €` sin presentarlo como saldo bancario.
   - [ ] El resumen no se almacena como tabla de datos: se calcula en servidor desde las tablas de F-018, F-019 y F-021, respetando RLS por `user_id`.
   - [ ] Todas las cifras son coherentes con el listado de F-016 para el mismo mes.
 - **Dependencias:** F-018, F-019, F-020, F-021
-- **Notas:** la fórmula concreta de proyección y la moneda siguen siendo decisiones abiertas; no se introduce ningún concepto de saldo disponible.
+- **Notas:** la fórmula concreta de proyección y la moneda siguen siendo decisiones abiertas; no se introduce ningún concepto de saldo disponible. Los modelos de F-020/F-021 deben exponer datos suficientes (`period`, importes en céntimos, `user_id`) para el agregado sin migraciones adicionales.
 
 ## Fuera de alcance
 
@@ -377,8 +488,9 @@ F-018 (ingresos puntuales y periódicos con hijos) ya está implementada en cód
 
 ## Decisiones pendientes
 
-- **(Provisional, aceptado por defecto)** «Gastos extra de ahorro» = aportes adicionales a un proyecto de ahorro, además de su cuota mensual (F-021). Confirmar antes de implementar la UI.
-- **(Provisional, aceptado por defecto)** «Gastos mensuales» = cualquier gasto del mes, no solo los recurrentes (F-019). Confirmar antes de implementar el modelo.
+- **(Resuelto, modelo F-020/F-021)** «Gastos extra de ahorro» = aportes adicionales a un proyecto de ahorro, además de su cuota mensual (F-021). La cuota mensual es solo referencia de planificación y no genera aportes automáticos; los aportes se registran manualmente.
+- **(Resuelto, modelo F-020/F-021)** Ahorro de un proyecto = `initial_amount_cents + sum(aportes)`; progreso = ahorro/objetivo limitado a 0-100 %. `initial_amount_cents` cuenta para el progreso del proyecto, pero no se imputa automáticamente al ahorro mensual de F-022 (que suma aportes por periodo).
+- **(Resuelto en F-019, pendiente de validar en implementación)** «Gastos» = cualquier gasto puntual o periódico del mes, modelado como plantilla+ocurrencias con categoría padre cerrada (`Planificados`/`Financiaciones`) y subcategoría global del usuario. Confirmar antes de implementar la UI si se mantiene esta taxonomía.
 - **(Provisional, aceptado por defecto)** «Resumen» = mensual + acumulado con proyección a fin de mes (F-022). Confirmar antes de implementar la agregación.
 - ¿Qué categorías tendrán ingresos y gastos? Opciones: lista cerrada en código; categorías editables por usuario; ninguna categoría en el MVP.
 - ¿Se admite más de una moneda? Opciones: solo EUR fijo; EUR con opción de cambiar la moneda de visualización sin conversión; multimoneda con tipo de cambio.

@@ -1,0 +1,55 @@
+---
+import Icon from '@/components/ui/Icon.astro';
+import { formatEur, formatExpectedDate, nextPendingExpenseEntry, pendingAmountCents } from '@/lib/expense';
+import type { ExpenseEntry, ExpenseSource, ExpenseSubcategory } from '@/lib/supabase/types';
+
+interface Props {
+  source: ExpenseSource;
+  entries: ExpenseEntry[];
+  subcategory?: ExpenseSubcategory;
+}
+
+const { source, entries, subcategory } = Astro.props;
+const next = nextPendingExpenseEntry(entries);
+const pending = pendingAmountCents(entries);
+const isFinancing = source.category === 'financing';
+---
+
+<a
+  href={`/app/gastos/${source.id}`}
+  class="block rounded-2xl bg-surface p-4 ring-1 ring-line transition-colors hover:bg-surface-2/40"
+>
+  <div class="flex items-start gap-3">
+    <span class:list={[
+      'mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl',
+      isFinancing ? 'bg-amber-400/10 text-amber-300' : 'bg-rose-400/10 text-rose-300',
+    ]}>
+      <Icon name="expense" class="size-5" />
+    </span>
+
+    <div class="min-w-0 flex-1">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <p class="truncate text-[15px] font-medium">{source.name}</p>
+          <p class="mt-0.5 truncate text-[12px] text-subtle">
+            {subcategory?.name ?? 'Sin subcategoría'} · {isFinancing ? 'Financiación' : 'Planificado'}
+          </p>
+        </div>
+        <p class="shrink-0 text-[14px] font-semibold tabular-nums">{formatEur(source.amount_cents)}</p>
+      </div>
+
+      <div class="mt-3 flex flex-wrap items-end justify-between gap-2">
+        <p class="text-[13px] text-muted">
+          {next ? `Próximo pago: ${formatExpectedDate(next.expected_date)}` : 'Sin pagos pendientes'}
+        </p>
+        {isFinancing && (
+          <p class="text-[11px] text-subtle">
+            Queda por pagar: <span class="font-medium text-muted">{formatEur(pending)}</span>
+          </p>
+        )}
+      </div>
+    </div>
+
+    <Icon name="chevronRight" class="mt-1 size-4 shrink-0 text-subtle" />
+  </div>
+</a>

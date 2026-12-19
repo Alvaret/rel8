@@ -1,0 +1,247 @@
+---
+import AppLayout from '@/layouts/AppLayout.astro';
+import Button from '@/components/ui/Button.astro';
+import FormMessage from '@/components/ui/FormMessage.astro';
+import Icon from '@/components/ui/Icon.astro';
+import Input from '@/components/ui/Input.astro';
+import PeriodPicker from '@/components/income/PeriodPicker.astro';
+import RadioChips from '@/components/income/RadioChips.astro';
+import type { ExpenseEntry, ExpenseSource, ExpenseSubcategory } from '@/lib/supabase/types';
+
+const claims = Astro.locals.claims;
+if (!claims) {
+  return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);
+}
+
+const id = Astro.params.id ?? '';
+if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+  return Astro.redirect('/app/gastos');
+}
+
+const [sourceResult, entriesResult, subsResult] = await Promise.all([
+  Astro.locals.supabase.from('expense_sources').select('*').eq('id', id).eq('user_id', claims.sub).maybeSingle(),
+  Astro.locals.supabase
+    .from('expense_entries')
+    .select('period, paid_at')
+    .eq('source_id', id)
+    .eq('user_id', claims.sub)
+    .order('period', { ascending: true }),
+  Astro.locals.supabase
+    .from('expense_subcategories')
+    .select('id, name')
+    .eq('user_id', claims.sub)
+    .order('name', { ascending: true }),
+]);
+
+if (!sourceResult.data) {
+  return Astro.redirect('/app/gastos');
+}
+
+const source = sourceResult.data as ExpenseSource;
+const entries = (entriesResult.data ?? []) as Pick<ExpenseEntry, 'period' | 'paid_at'>[];
+const subs = (subsResult.data ?? []) as Pick<ExpenseSubcategory, 'id' | 'name'>[];
+const currentSub = subs.find((sub) => sub.id === source.subcategory_id);
+
+const firstPendingPeriod = entries.find((entry) => !entry.paid_at)?.period ?? source.end_period;
+const hasPaid = entries.some((entry) => Boolean(entry.paid_at));
+const amountValue = (source.amount_cents / 100).toFixed(2).replace('.', ',');
+const expectedDate = `${source.start_period}-01`;
+const monthOptions = Array.from(new Set(entries.map((entry) => entry.period))).sort();
+const effectiveFromOptions = monthOptions.filter((period) => period >= firstPendingPeriod);
+
+const months = Array.from({ length: 12 }, (_, index) => {
+  const month = new Intl.DateTimeFormat('es-ES', { month: 'short', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(2020, index, 1)),
+  );
+  return { value: index + 1, label: month.replace('.', '') };
+});
+---
+
+<AppLayout title={`Editar ${source.name}`}>
+  <div class="px-safe pt-safe pb-8">
+    <header class="flex h-12 items-center gap-3">
+      <a
+        href={`/app/gastos/${source.id}`}
+        aria-label="Volver al gasto"
+        class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted ring-1 ring-line transition-colors hover:text-text"
+      >
+        <Icon name="chevronLeft" class="size-5" />
+      </a>
+      <h1 class="min-w-0 truncate text-[22px] font-semibold tracking-[-0.03em]">Editar gasto</h1>
+    </header>
+
+    <form id="expense-edit-form" data-expense-form data-expense-type={source.type} class="mt-6 flex flex-col gap-5">
+      <input type="hidden" name="sourceId" value={source.id} />
+
+      <Input label="Nombre del gasto" name="name" value={source.name} required minlength={1} maxlength={80} />
+
+      <RadioChips
+        name="category"
+        label="Categoría"
+        value={source.category}
+        options={[
+          { value: 'planned', label: 'Planificado' },
+          { value: 'financing', label: 'Financiación' },
+        ]}
+      />
+
+      <div>
+        <label for="subcategoryName" class="mb-2 block text-[13px] font-medium text-muted">Subcategoría</label>
+        <input
+          id="subcategoryName"
+          name="subcategoryName"
+          list="subcategory-options"
+          value={currentSub?.name ?? ''}
+          placeholder="Escribe o elige una subcategoría"
+          autocomplete="off"
+          required
+          maxlength={60}
+          class="w-full rounded-2xl border border-line bg-surface px-4 py-3.5 text-[15px] text-text outline-none transition-colors placeholder:text-subtle focus:border-accent/50"
+        />
+        <datalist id="subcategory-options">
+          {subs.map((sub) => <option value={sub.name} />)}
+        </datalist>
+      </div>
+
+      <Input
+        label="Importe"
+        name="amount"
+        value={amountValue}
+        inputmode="decimal"
+        hint="Si cambias el importe, se aplicará desde el mes que elijas."
+        required
+      />
+
+      <label class="block">
+        <span class="mb-2 block text-[13px] font-medium text-muted">Aplicar nuevo importe desde</span>
+        <select
+          name="effectiveFrom"
+          class="w-full rounded-2xl border border-line bg-surface px-4 py-3.5 text-[15px] text-text outline-none focus:border-accent/50"
+        >
+          {effectiveFromOptions.length === 0 ? (
+            <option value={firstPendingPeriod}>{firstPendingPeriod}</option>
+          ) : (
+            effectiveFromOptions.map((period) => (
+              <option value={period} selected={period === firstPendingPeriod}>{period}</option>
+            ))
+          )}
+        </select>
+        <p class="mt-2 text-[12px] leading-relaxed text-subtle">
+          Solo afecta a pagos pendientes con importe automático. Los ya pagados no cambian.
+        </p>
+      </label>
+
+      <RadioChips
+        name="type"
+        label="Tipo de gasto"
+        value={source.type}
+        options={[
+          { value: 'one_time', label: 'Puntual' },
+          { value: 'recurring', label: 'Periódico' },
+        ]}
+      />
+
+      <div data-one-time-fields class:list={[source.type !== 'one_time' && 'hidden']}>
+        <Input label="Fecha prevista" name="expectedDate" type="date" value={expectedDate} required />
+      </div>
+
+      <div data-recurring-fields class:list={['flex flex-col gap-5', source.type === 'one_time' && 'hidden']}>
+        <RadioChips
+          name="recurrence"
+          label="Periodicidad"
+          value={source.recurrence ?? 'monthly'}
+          options={[
+            { value: 'monthly', label: 'Cada mes' },
+            { value: 'selected_months', label: 'Meses elegidos' },
+          ]}
+        />
+
+        <PeriodPicker label="Desde" name="startPeriod" value={source.start_period} />
+        <PeriodPicker label="Hasta" name="endPeriod" value={source.end_period} />
+
+        <fieldset data-selected-months-field class:list={[source.recurrence !== 'selected_months' && 'hidden']}>
+          <legend class="mb-2 text-[13px] font-medium text-muted">Meses en los que se paga</legend>
+          <div class="grid grid-cols-6 gap-2">
+            {
+              months.map((month) => (
+                <label class="cursor-pointer">
+                  <input
+                    type="checkbox"
+                    value={String(month.value)}
+                    data-month-check
+                    class="peer sr-only"
+                    checked={source.selected_months.includes(month.value)}
+                  />
+                  <span class="block rounded-xl bg-surface-2 py-2 text-center text-[12px] font-semibold text-muted ring-1 ring-line transition-colors peer-checked:bg-white peer-checked:text-bg peer-focus-visible:ring-2 peer-focus-visible:ring-accent/60">
+                    {month.label}
+                  </span>
+                </label>
+              ))
+            }
+          </div>
+          <input type="hidden" name="selectedMonths" data-selected-months value={source.selected_months.join(',')} />
+        </fieldset>
+      </div>
+
+      <FormMessage id="expense-edit-message" />
+      <Button type="submit" class="mt-1">Guardar cambios</Button>
+    </form>
+
+    <section class="mt-8 rounded-3xl bg-surface p-5 ring-1 ring-line">
+      <h2 class="text-[15px] font-semibold">Eliminar gasto</h2>
+      <p class="mt-2 text-[13px] leading-relaxed text-muted">
+        {hasPaid
+          ? 'Este gasto tiene pagos ya registrados y no se puede borrar.'
+          : 'Se eliminará la plantilla y sus pagos pendientes.'}
+      </p>
+      {!hasPaid && (
+        <form id="expense-delete-form" class="mt-4">
+          <input type="hidden" name="sourceId" value={source.id} />
+          <Button type="submit" variant="danger">Eliminar gasto</Button>
+        </form>
+      )}
+      <FormMessage id="expense-delete-message" class="mt-3" />
+    </section>
+  </div>
+</AppLayout>
+
+<script>
+  import { actions } from 'astro:actions';
+  import { hideFormMessage, readableError, setSubmitting, showFormMessage } from '@/lib/client/forms';
+  import { setupExpenseFields } from '@/lib/client/expense';
+
+  setupExpenseFields();
+
+  const editForm = document.querySelector<HTMLFormElement>('#expense-edit-form');
+  const editMessage = document.querySelector<HTMLElement>('#expense-edit-message');
+  const deleteForm = document.querySelector<HTMLFormElement>('#expense-delete-form');
+  const deleteMessage = document.querySelector<HTMLElement>('#expense-delete-message');
+
+  editForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!editForm.reportValidity()) return;
+    hideFormMessage(editMessage);
+    setSubmitting(editForm, true);
+    const { data, error } = await actions.expense.updateSource(new FormData(editForm));
+    if (error) {
+      showFormMessage(editMessage, readableError(error));
+      setSubmitting(editForm, false);
+      return;
+    }
+    window.location.assign(data?.sourceId ? `/app/gastos/${data.sourceId}` : '/app/gastos');
+  });
+
+  deleteForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!window.confirm('¿Seguro que quieres eliminar este gasto? Esta acción no se puede deshacer.')) return;
+    hideFormMessage(deleteMessage);
+    setSubmitting(deleteForm, true);
+    const { error } = await actions.expense.deleteSource(new FormData(deleteForm));
+    if (error) {
+      showFormMessage(deleteMessage, readableError(error));
+      setSubmitting(deleteForm, false);
+      return;
+    }
+    window.location.assign('/app/gastos');
+  });
+</script>

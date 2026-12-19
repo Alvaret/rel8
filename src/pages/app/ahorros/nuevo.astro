@@ -1,0 +1,54 @@
+---
+import AppLayout from '@/layouts/AppLayout.astro';
+import Button from '@/components/ui/Button.astro';
+import FormMessage from '@/components/ui/FormMessage.astro';
+import Icon from '@/components/ui/Icon.astro';
+import Input from '@/components/ui/Input.astro';
+
+const claims = Astro.locals.claims;
+if (!claims) return Astro.redirect('/login?next=%2Fapp%2Fahorros%2Fnuevo');
+---
+
+<AppLayout title="Nuevo proyecto de ahorro">
+  <div class="px-safe pt-safe pb-8">
+    <header class="flex h-12 items-center gap-3">
+      <a href="/app/ahorros" aria-label="Volver a ahorros" class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted ring-1 ring-line transition-colors hover:text-text">
+        <Icon name="chevronLeft" class="size-5" />
+      </a>
+      <h1 class="text-[22px] font-semibold tracking-[-0.03em]">Nuevo ahorro</h1>
+    </header>
+
+    <form id="savings-create-form" class="mt-6 flex flex-col gap-5">
+      <Input label="Nombre del proyecto" name="name" placeholder="Viaje, fondo de emergencia…" autocomplete="off" required minlength={1} maxlength={80} />
+      <Input label="Objetivo" name="targetAmount" placeholder="3000,00" inputmode="decimal" hint="Cuánto quieres ahorrar en total." required />
+      <Input label="Cantidad inicial" name="initialAmount" placeholder="0,00" inputmode="decimal" value="0,00" hint="Lo que ya tienes ahorrado para este proyecto (puede ser 0)." required />
+      <Input label="Cuota mensual (referencia)" name="monthlyContribution" placeholder="0,00" inputmode="decimal" value="0,00" hint="Opcional. Es una guía; no se suma hasta que registres un aporte." required />
+      <Input label="Fecha objetivo (opcional)" name="targetDate" type="date" />
+
+      <FormMessage id="savings-create-message" />
+      <Button type="submit" class="mt-1">Guardar proyecto</Button>
+    </form>
+  </div>
+</AppLayout>
+
+<script>
+  import { actions } from 'astro:actions';
+  import { hideFormMessage, readableError, setSubmitting, showFormMessage } from '@/lib/client/forms';
+
+  const form = document.querySelector<HTMLFormElement>('#savings-create-form');
+  const message = document.querySelector<HTMLElement>('#savings-create-message');
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    hideFormMessage(message);
+    setSubmitting(form, true);
+    const { data, error } = await actions.savings.createProject(new FormData(form));
+    if (error) {
+      showFormMessage(message, readableError(error));
+      setSubmitting(form, false);
+      return;
+    }
+    window.location.assign(data?.projectId ? `/app/ahorros/${data.projectId}` : '/app/ahorros');
+  });
+</script>

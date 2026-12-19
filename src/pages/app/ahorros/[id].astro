@@ -1,0 +1,153 @@
+---
+import AppLayout from '@/layouts/AppLayout.astro';
+import Button from '@/components/ui/Button.astro';
+import FormMessage from '@/components/ui/FormMessage.astro';
+import Icon from '@/components/ui/Icon.astro';
+import Input from '@/components/ui/Input.astro';
+import { formatEur, formatExpectedDate, progressPercent, remainingCents, savedAmountCents } from '@/lib/savings';
+import type { SavingsContribution, SavingsProject } from '@/lib/supabase/types';
+
+const claims = Astro.locals.claims;
+if (!claims) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);
+
+const id = Astro.params.id ?? '';
+if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return Astro.redirect('/app/ahorros');
+
+const [projectResult, contributionsResult] = await Promise.all([
+  Astro.locals.supabase.from('savings_projects').select('*').eq('id', id).eq('user_id', claims.sub).maybeSingle(),
+  Astro.locals.supabase
+    .from('savings_contributions')
+    .select('*')
+    .eq('project_id', id)
+    .eq('user_id', claims.sub)
+    .order('contribution_date', { ascending: false })
+    .order('created_at', { ascending: false }),
+]);
+
+if (!projectResult.data) return Astro.redirect('/app/ahorros');
+
+const project = projectResult.data as SavingsProject;
+const contributions = (contributionsResult.data ?? []) as SavingsContribution[];
+const saved = savedAmountCents(project.initial_amount_cents, contributions);
+const pct = progressPercent(saved, project.target_cents);
+const remaining = remainingCents(saved, project.target_cents);
+const today = new Date().toISOString().slice(0, 10);
+const loadError = Boolean(contributionsResult.error);
+---
+
+<AppLayout title={project.name}>
+  <div class="px-safe pt-safe pb-8">
+    <header class="flex h-12 items-center justify-between gap-3">
+      <a href="/app/ahorros" aria-label="Volver a ahorros" class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted ring-1 ring-line transition-colors hover:text-text">
+        <Icon name="chevronLeft" class="size-5" />
+      </a>
+      <Button href={`/app/ahorros/${project.id}/editar`} variant="secondary" size="md" class="w-auto">Editar</Button>
+    </header>
+
+    <section class="mt-4 rounded-3xl bg-surface p-5 ring-1 ring-line">
+      <div class="flex items-start justify-between gap-3">
+        <span class="grid size-11 place-items-center rounded-xl bg-emerald-400/10 text-emerald-300"><Icon name="savings" class="size-5" /></span>
+        {project.archived_at && <span class="rounded-full bg-white/8 px-2.5 py-1 text-[11px] font-medium text-muted">Archivado</span>}
+      </div>
+      <h1 class="mt-4 text-[24px] font-semibold tracking-[-0.03em]">{project.name}</h1>
+      <p class="mt-1 text-[20px] font-semibold tracking-[-0.02em]">{formatEur(saved)} <span class="text-[15px] font-medium text-muted">/ {formatEur(project.target_cents)}</span></p>
+
+      <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-white/8">
+        <div class="h-full rounded-full bg-emerald-400" style={`width:${pct}%`}></div>
+      </div>
+      <div class="mt-2 flex items-center justify-between gap-3 text-[12px] text-muted">
+        <span>{pct} % conseguido</span>
+        <span>{remaining === 0 ? 'Objetivo conseguido' : `Falta ${formatEur(remaining)}`}</span>
+      </div>
+
+      <div class="mt-5 space-y-2 border-t border-line pt-4 text-[13px]">
+        <p><span class="text-muted">Cantidad inicial:</span> {formatEur(project.initial_amount_cents)}</p>
+        <p><span class="text-muted">Aportado después:</span> {formatEur(saved - project.initial_amount_cents)}</p>
+        {project.monthly_contribution_cents > 0 && <p><span class="text-muted">Cuota mensual (referencia):</span> {formatEur(project.monthly_contribution_cents)}</p>}
+        {project.target_date && <p><span class="text-muted">Fecha objetivo:</span> {formatExpectedDate(project.target_date)}</p>}
+      </div>
+    </section>
+
+    <section class="mt-8">
+      <h2 class="text-[13px] font-semibold tracking-[0.08em] text-subtle uppercase">Añadir aporte</h2>
+      <form id="contribution-form" class="mt-3 rounded-3xl bg-surface p-4 ring-1 ring-line">
+        <input type="hidden" name="projectId" value={project.id} />
+        <div class="flex flex-col gap-4">
+          <Input label="Importe" name="amount" placeholder="50,00" inputmode="decimal" required />
+          <Input label="Fecha" name="contributionDate" type="date" value={today} required />
+          <Input label="Nota (opcional)" name="note" placeholder="Aporte extra, paga extra…" maxlength={120} />
+        </div>
+        <FormMessage id="contribution-message" class="mt-3" />
+        <Button type="submit" class="mt-4">Guardar aporte</Button>
+      </form>
+    </section>
+
+    <section class="mt-8">
+      <div class="flex items-baseline justify-between gap-3">
+        <h2 class="text-[13px] font-semibold tracking-[0.08em] text-subtle uppercase">Aportes</h2>
+        <p class="text-[12px] text-subtle">{contributions.length} {contributions.length === 1 ? 'aporte' : 'aportes'}</p>
+      </div>
+
+      <FormMessage id="contribution-list-message" class="mt-3" />
+      {loadError && <p role="alert" class="mt-3 rounded-2xl border border-danger/25 bg-danger/10 px-4 py-3 text-[13px] text-danger">No pudimos cargar los aportes.</p>}
+
+      {contributions.length === 0 ? (
+        <p class="mt-3 rounded-3xl bg-surface p-5 text-center text-[13px] text-muted ring-1 ring-line">Todavía no hay aportes. Añade el primero para empezar a acumular.</p>
+      ) : (
+        <div class="mt-3 flex flex-col gap-3">
+          {contributions.map((c) => (
+            <div class="rounded-2xl bg-surface-2/60 p-4 ring-1 ring-line">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-[14px] font-medium">{formatExpectedDate(c.contribution_date)}</p>
+                  {c.note && <p class="mt-1 text-[12px] text-muted">{c.note}</p>}
+                </div>
+                <p class="shrink-0 text-[14px] font-semibold tabular-nums text-emerald-300">+{formatEur(c.amount_cents)}</p>
+              </div>
+              <form data-delete-contribution class="mt-3">
+                <input type="hidden" name="contributionId" value={c.id} />
+                <button type="submit" class="rounded-full px-3 py-1.5 text-[12px] font-medium text-muted ring-1 ring-line transition-colors hover:text-danger">Eliminar aporte</button>
+              </form>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  </div>
+</AppLayout>
+
+<script>
+  import { actions } from 'astro:actions';
+  import { hideFormMessage, readableError, setSubmitting, showFormMessage } from '@/lib/client/forms';
+
+  const form = document.querySelector<HTMLFormElement>('#contribution-form');
+  const message = document.querySelector<HTMLElement>('#contribution-message');
+  const listMessage = document.querySelector<HTMLElement>('#contribution-list-message');
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    hideFormMessage(message);
+    setSubmitting(form, true);
+    const { error } = await actions.savings.addContribution(new FormData(form));
+    if (error) {
+      showFormMessage(message, readableError(error));
+      setSubmitting(form, false);
+      return;
+    }
+    window.location.reload();
+  });
+
+  document.querySelectorAll<HTMLFormElement>('[data-delete-contribution]').forEach((f) => {
+    f.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!window.confirm('¿Seguro que quieres eliminar este aporte?')) return;
+      const { error } = await actions.savings.deleteContribution(new FormData(f));
+      if (error) {
+        showFormMessage(listMessage, readableError(error));
+        return;
+      }
+      window.location.reload();
+    });
+  });
+</script>

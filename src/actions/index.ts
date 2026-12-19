@@ -2,6 +2,8 @@ import { ActionError, defineAction } from 'astro:actions';
 import { z } from 'astro/zod';
 import { safeNextPath } from '@/lib/auth';
 import { income } from './income';
+import { expense } from './expense';
+import { savings } from './savings';
 
 const emailSchema = z.preprocess(
   (value) => (typeof value === 'string' ? value.trim().toLowerCase() : value),
@@ -187,4 +189,6 @@ export const server = {
     }),
   },
   income,
+  expense,
+  savings,
 };

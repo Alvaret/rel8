@@ -1,0 +1,124 @@
+---
+import AppLayout from '@/layouts/AppLayout.astro';
+import Button from '@/components/ui/Button.astro';
+import FormMessage from '@/components/ui/FormMessage.astro';
+import Icon from '@/components/ui/Icon.astro';
+import Input from '@/components/ui/Input.astro';
+import type { SavingsProject } from '@/lib/supabase/types';
+
+const claims = Astro.locals.claims;
+if (!claims) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);
+
+const id = Astro.params.id ?? '';
+if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return Astro.redirect('/app/ahorros');
+
+const { data } = await Astro.locals.supabase
+  .from('savings_projects')
+  .select('*')
+  .eq('id', id)
+  .eq('user_id', claims.sub)
+  .maybeSingle();
+
+if (!data) return Astro.redirect('/app/ahorros');
+const project = data as SavingsProject;
+const fmt = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
+---
+
+<AppLayout title={`Editar ${project.name}`}>
+  <div class="px-safe pt-safe pb-8">
+    <header class="flex h-12 items-center gap-3">
+      <a href={`/app/ahorros/${project.id}`} aria-label="Volver al proyecto" class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted ring-1 ring-line transition-colors hover:text-text">
+        <Icon name="chevronLeft" class="size-5" />
+      </a>
+      <h1 class="min-w-0 truncate text-[22px] font-semibold tracking-[-0.03em]">Editar ahorro</h1>
+    </header>
+
+    <form id="savings-edit-form" class="mt-6 flex flex-col gap-5">
+      <input type="hidden" name="projectId" value={project.id} />
+      <Input label="Nombre del proyecto" name="name" value={project.name} required minlength={1} maxlength={80} />
+      <Input label="Objetivo" name="targetAmount" value={fmt(project.target_cents)} inputmode="decimal" required />
+      <Input label="Cantidad inicial" name="initialAmount" value={fmt(project.initial_amount_cents)} inputmode="decimal" hint="Lo que ya tenías ahorrado antes de registrar aportes." required />
+      <Input label="Cuota mensual (referencia)" name="monthlyContribution" value={fmt(project.monthly_contribution_cents)} inputmode="decimal" hint="Guía mensual; no se suma automáticamente." required />
+      <Input label="Fecha objetivo (opcional)" name="targetDate" type="date" value={project.target_date ?? ''} />
+
+      <FormMessage id="savings-edit-message" />
+      <Button type="submit" class="mt-1">Guardar cambios</Button>
+    </form>
+
+    <section class="mt-8 rounded-3xl bg-surface p-5 ring-1 ring-line">
+      <h2 class="text-[15px] font-semibold">{project.archived_at ? 'Desarchivar proyecto' : 'Archivar proyecto'}</h2>
+      <p class="mt-2 text-[13px] leading-relaxed text-muted">
+        {project.archived_at ? 'El proyecto volverá a la lista de activos.' : 'Puedes archivar proyectos completados o que ya no quieras ver en la lista principal.'}
+      </p>
+      <form id="savings-archive-form" class="mt-4">
+        <input type="hidden" name="projectId" value={project.id} />
+        <input type="hidden" name="archived" value={project.archived_at ? 'false' : 'true'} />
+        <Button type="submit" variant="secondary">{project.archived_at ? 'Desarchivar' : 'Archivar proyecto'}</Button>
+      </form>
+      <FormMessage id="savings-archive-message" class="mt-3" />
+    </section>
+
+    <section class="mt-4 rounded-3xl bg-surface p-5 ring-1 ring-line">
+      <h2 class="text-[15px] font-semibold text-danger">Eliminar proyecto</h2>
+      <p class="mt-2 text-[13px] leading-relaxed text-muted">Se eliminará el proyecto y todos sus aportes. Esta acción no se puede deshacer.</p>
+      <form id="savings-delete-form" class="mt-4">
+        <input type="hidden" name="projectId" value={project.id} />
+        <Button type="submit" variant="danger">Eliminar proyecto</Button>
+      </form>
+      <FormMessage id="savings-delete-message" class="mt-3" />
+    </section>
+  </div>
+</AppLayout>
+
+<script>
+  import { actions } from 'astro:actions';
+  import { hideFormMessage, readableError, setSubmitting, showFormMessage } from '@/lib/client/forms';
+
+  const editForm = document.querySelector<HTMLFormElement>('#savings-edit-form');
+  const editMessage = document.querySelector<HTMLElement>('#savings-edit-message');
+  const archiveForm = document.querySelector<HTMLFormElement>('#savings-archive-form');
+  const archiveMessage = document.querySelector<HTMLElement>('#savings-archive-message');
+  const deleteForm = document.querySelector<HTMLFormElement>('#savings-delete-form');
+  const deleteMessage = document.querySelector<HTMLElement>('#savings-delete-message');
+
+  editForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!editForm.reportValidity()) return;
+    hideFormMessage(editMessage);
+    setSubmitting(editForm, true);
+    const { data, error } = await actions.savings.updateProject(new FormData(editForm));
+    if (error) {
+      showFormMessage(editMessage, readableError(error));
+      setSubmitting(editForm, false);
+      return;
+    }
+    window.location.assign(data?.projectId ? `/app/ahorros/${data.projectId}` : '/app/ahorros');
+  });
+
+  archiveForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    hideFormMessage(archiveMessage);
+    setSubmitting(archiveForm, true);
+    const { error } = await actions.savings.setArchived(new FormData(archiveForm));
+    if (error) {
+      showFormMessage(archiveMessage, readableError(error));
+      setSubmitting(archiveForm, false);
+      return;
+    }
+    window.location.reload();
+  });
+
+  deleteForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!window.confirm('¿Seguro que quieres eliminar este proyecto y todos sus aportes?')) return;
+    hideFormMessage(deleteMessage);
+    setSubmitting(deleteForm, true);
+    const { error } = await actions.savings.deleteProject(new FormData(deleteForm));
+    if (error) {
+      showFormMessage(deleteMessage, readableError(error));
+      setSubmitting(deleteForm, false);
+      return;
+    }
+    window.location.assign('/app/ahorros');
+  });
+</script>

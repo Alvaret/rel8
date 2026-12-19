@@ -6,7 +6,9 @@ const pathname = Astro.url.pathname;
 const items = [
   { href: '/app', label: 'Inicio', icon: 'home' },
   { href: '/app/ingresos', label: 'Ingresos', icon: 'receive' },
-  { href: '/app/actividad', label: 'Actividad', icon: 'activity' },
+  { href: '/app/gastos', label: 'Gastos', icon: 'expense' },
+  { href: '/app/ahorros', label: 'Ahorros', icon: 'savings' },
+  { href: '/app/actividad', label: 'Movs.', icon: 'activity' },
   { href: '/app/perfil', label: 'Perfil', icon: 'user' },
 ] as const;
 
@@ -31,7 +33,7 @@ function isActive(href: string): boolean {
             href={item.href}
             aria-current={active ? 'page' : undefined}
             class:list={[
-              'group flex min-w-[72px] flex-col items-center gap-1 rounded-2xl px-3 py-2 transition-colors',
+              'group flex min-w-0 flex-1 flex-col items-center gap-1 rounded-2xl px-1 py-2 transition-colors',
               active ? 'text-text' : 'text-subtle hover:text-muted',
             ]}
           >
